@@ -373,8 +373,16 @@ async def test_funkqualitaet_liest_die_relais_tabelle(db_session: AsyncSession) 
         )
     await db_session.flush()
 
+    # Das Fenster hat seit dem 30.11.2026 ein **Ende** (``--bis``), und
+    # das Ende gehoert nicht mehr dazu. Hier liegt es hinter der dritten
+    # Zeile, damit alle drei zaehlen -- die Grenze selbst prueft
+    # ``test_funkqualitaet_fenster``.
     rssi_min, rssi_med, snr_min, snr_med = await funkqualitaet._empfangsdaten(
-        db_session, device_id, basis - timedelta(minutes=1), art=DeviceKind.RELAY
+        db_session,
+        device_id,
+        basis - timedelta(minutes=1),
+        basis + timedelta(minutes=3),
+        art=DeviceKind.RELAY,
     )
     assert rssi_min == -120, "der kleinste RSSI ist der schlechteste Empfang"
     assert rssi_med == -110, "Median von -120/-110/-100"

@@ -143,6 +143,7 @@ async def fuer_geraet(
     *,
     stunden: int,
     ab: datetime | None = None,
+    bis: datetime | None = None,
 ) -> Paketverlust:
     """Liest die Zaehler des Geraets und rechnet.
 
@@ -158,6 +159,20 @@ async def fuer_geraet(
     einer Fensterlaenge. ``stunden`` bleibt in beiden Faellen in der
     Antwort, damit die Zahl ihren Zeitraum mitbringt.
 
+    ``bis`` schliesst das Fenster nach oben und **gehoert nicht mehr
+    dazu** (``time < bis``). Ohne Angabe reicht es bis zur jüngsten
+    Zeile. Zwei Fenster, die an derselben Uhrzeit aneinanderstossen,
+    zaehlen damit keine Meldung doppelt — das ist die Bedingung dafuer,
+    dass „vorher gegen nachher" eine Messung ist und keine Schaetzung
+    (Anlass: die Umstellung der Sendeleistung am 30.11.2026, RUNBOOK
+    Paragraph 10bl).
+
+    **Nicht zu verwechseln mit ``Paketverlust.bis``:** das Feld traegt
+    den Zeitpunkt der **letzten gesehenen Meldung**, dieses Argument die
+    Grenze, bis zu der gesucht wurde. Bei einem Geraet, das seit zwei
+    Tagen schweigt, liegen die beiden weit auseinander, und genau das
+    soll man sehen.
+
     **Zeit und Zaehler kommen aus einer Abfrage.** Zwei Abfragen waeren
     zwei Fenster, und beim naechsten Aufrufer stehen sie auseinander
     (§5.53). Gelesen werden zwei Spalten ueber den Index
@@ -166,14 +181,15 @@ async def fuer_geraet(
     grenze = ab or (datetime.now(tz=UTC) - timedelta(hours=stunden))
     tabelle = RelayReading if geraet.kind == DeviceKind.RELAY else SensorReading
 
-    zeilen = (
-        await session.execute(
-            select(tabelle.time, tabelle.fcnt)
-            .where(tabelle.device_id == geraet.id)
-            .where(tabelle.time >= grenze)
-            .order_by(tabelle.time.asc())
-        )
-    ).all()
+    stmt = (
+        select(tabelle.time, tabelle.fcnt)
+        .where(tabelle.device_id == geraet.id)
+        .where(tabelle.time >= grenze)
+        .order_by(tabelle.time.asc())
+    )
+    if bis is not None:
+        stmt = stmt.where(tabelle.time < bis)
+    zeilen = (await session.execute(stmt)).all()
 
     verlust = rechne([f for _, f in zeilen], stunden=stunden)
     if not zeilen:
