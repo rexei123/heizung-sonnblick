@@ -2,10 +2,16 @@
 
 **Es gibt genau ein Plugin, und das ist eine Entscheidung.** Ein zweites
 fuer die Vickis war am 13.11.2026 gebaut (feste Sendeleistung, Datenrate
-adaptiv) und ist wieder entfallen: fuer sie loest
-``installation_margin = 20`` in ``region_eu868.toml`` dasselbe Problem
-mit **einer Zahl** statt mit einem zweiten Mechanismus, hausweit, ohne
-Sonderprofil und ohne Abweichungs-Liste (Paragraph 0 S6).
+adaptiv) und ist wieder entfallen: fuer sie loest ``installation_margin``
+in ``region_eu868.toml`` dasselbe Problem mit **einer Zahl** statt mit
+einem zweiten Mechanismus, hausweit, ohne Sonderprofil und ohne
+Abweichungs-Liste (Paragraph 0 S6).
+
+**Die Zahl selbst wird hier nicht mehr zugesichert.** Sie stand bis zum
+30.11.2026 als Wachposten in dieser Datei und hat seither ihren eigenen
+Platz: ``test_sendeleistung_reserve.py``. Dort steht auch die Rechnung,
+mit der sie von 20 auf 30 gegangen ist. Zwei Dateien, die dieselbe Zeile
+zusichern, waeren zwei Wahrheiten (Paragraph 5.53).
 
 Was die Zahl **nicht** loest, ist die Datenrate: der
 Standard-Algorithmus senkt sie nie. Relais 108 bleibt damit auf DR3
@@ -242,25 +248,6 @@ def test_die_datei_ist_nicht_verdrahtet() -> None:
     )
     # Die Datei selbst bleibt im Repo: der zweite Versuch braucht sie.
     assert PLUGIN_RELAIS.exists(), "die Plugin-Datei soll liegenbleiben"
-
-
-def test_die_installationsreserve_steht_auf_zwanzig() -> None:
-    """**Der Wachposten fuer die Entscheidung vom 16.11.2026.**
-
-    ``installation_margin`` ist die SNR-Reserve, auf die ADR
-    hinoptimiert. Mit der Vorgabe **10** stand das Ziel bei DR5 auf +2,5
-    dB, und 90 von 109 Geraeten landeten auf ``tx_power_index 7`` (ca. 2
-    dBm) -- bei Fuehler 056 riss der Link, vierzehn Stunden.
-
-    Ein Rueckfall auf 10 waere ohne diesen Test nicht zu bemerken: nichts
-    bricht, nichts meldet, und die Leistung sickert ueber Tage wieder
-    weg.
-    """
-    region = (PLUGIN_VERZEICHNIS.parent / "region_eu868.toml").read_text(encoding="utf-8")
-    zeilen = [z.strip() for z in region.splitlines() if z.strip().startswith("installation_margin")]
-    assert zeilen == ["installation_margin = 20.0"], (
-        f"erwartet genau eine Zeile 'installation_margin = 20.0', gefunden: {zeilen}"
-    )
 
 
 def test_der_init_sidecar_kopiert_das_verzeichnis() -> None:

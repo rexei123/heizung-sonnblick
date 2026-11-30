@@ -10685,6 +10685,13 @@ Wächter funkt nicht mehr jede Minute), `docs/status/2026-11-02-paketverlust.md`
 
 ## 10av. Funk am Rand in Ordnung bringen: Reserve auf 20 dB, Relais auf DR1 (Rollout Mo 16.11.2026 nachmittags)
 
+> **Die Reserve steht seit dem 30.11.2026 auf 30, nicht auf 20.** Der
+> Rollout dafuer ist §10bl. Alles unten beschreibt den Handgriff vom
+> **16.11.2026** und ist als Protokoll zu lesen, nicht als aktueller
+> Stand: die Prüfbefehle erwarten `20.0`, und der Rückweg weiter unten
+> setzt `10.0` — das ist der Wert von **vor** dem 16.11., nicht der von
+> heute. Wer heute zurückmuss, nimmt §10bl Schritt 6 (§5.77).
+
 > **Der Plugin-Teil ist zurückgezogen. Stand 15.11.2026, 09:00.**
 >
 > Beim Rollout am 15.11. hat ChirpStack 4.17 die Plugin-Datei beim Start
@@ -13708,15 +13715,289 @@ Backup-Kette).
 **Und er wirkt nicht symmetrisch.** Die Grenze zu senken ist sofort und
 für alle wirksam; sie zu heben ist es **nicht**. Nach oben klettert ein
 Gerät nur, wenn sein bestes SNR der letzten 20 Meldungen über
-`required_snr_for_dr + installation_margin` liegt — bei Reserve 20 dB
-sind das +5 dB für den Schritt von DR2 nach DR3. Ein Revert stellt also
+`required_snr_for_dr + installation_margin` liegt — bei Reserve 30 dB
+(seit 30.11.2026, §10bl) sind das +15 dB, mit dem Drei-dB-Schritt des
+Algorithmus genau +18 dB. Vor dem 30.11. waren es +5 dB. Ein Revert stellt also
 den Zustand von vorher **nicht** wieder her, sondern erlaubt ihn nur
 wieder. Wer schnell zurück muss, sollte das wissen, bevor er es braucht.
 
-**Querverweise:** §10av (Reserve 20 dB und das ADR-Plugin — dieselbe
-Familie, derselbe Anlass), §10bb (ChirpStack in der Neustart-Schleife:
+**Querverweise:** §10bl (die Sendeleistung — die Grenze hier hat sie
+weggenommen, und das ist dort behoben; `max_dr = 2` bleibt), §10av
+(Reserve 20 dB und das ADR-Plugin — dieselbe Familie, derselbe Anlass),
+§10bb (ChirpStack in der Neustart-Schleife:
 der Notgriff, wenn Schritt 4.1 fehlschlägt), §10bi (Wartungsfenster),
 §5.76 (Wirkung statt Mechanik — Schritt 4.6), §5.88 (`grep -c` ohne
 Anker), §5.89 (kein Zeilenfenster auf Konfigdateien),
 `infra/chirpstack/tests/test_datenrate_begrenzen.py` (die Zusicherungen
 im echten Abbild), `docs/status/2026-11-27-datenrate-begrenzen.md`.
+
+## 10bl. Sendeleistung freigeben (`installation_margin = 30`) — Rollout und Kontrolle
+
+**Was das ändert.** `infra/chirpstack/configuration/region_eu868.toml`
+setzt `installation_margin` von **20** auf **30**. `max_dr` bleibt bei
+**2**. ChirpStack hebt daraufhin die Sendeleistung der Geräte, denen es
+sie seit dem 28.11.2026 weggenommen hat, wieder auf Stufe 0 — per
+`LinkADRReq`, beim nächsten eigenen Uplink. Kein Handgriff am Gerät,
+kein Funkbefehl von unserer Seite.
+
+**Warum.** Die Grenze `max_dr = 2` vom 28.11. hat die Problemgeräte in
+Ordnung gebracht und dabei die vorher guten verdorben — 091 von 0,7 auf
+15 %, 095 von 0 auf 12 %, 044 von 0 auf 11 %, Relais 108 von 3,5 auf
+12,3 %. Gemessen am 30.11.: 010, 044 und 095 standen auf
+`tx_power_index 7` (14 dB unter voller Leistung), 091 auf 6, bei einem
+um 10 bis 15 dB gefallenen RSSI-Median. Die Problemgeräte 001, 004 und
+108 standen unverändert auf 0.
+
+Das ist der Algorithmus und kein Nebeneffekt: steht ein Gerät auf
+`dr == max_dr`, wird **jeder positive Schritt zur Leistungsabsenkung**
+(`chirpstack/src/adr/default.rs` 4.17.0, Zeile 29–38), mehrstufig in
+einem Durchlauf. Zurück geht es nur über negative Schritte, und die
+verlangen zuvor 20 empfangene Meldungen auf derselben Stufe (Zeile 181).
+Gesenkt wird sofort, gehoben nach Stunden — und weil `get_max_snr` nur
+die **angekommenen** Meldungen liest, bemerkt ADR den Verlust nicht, den
+es selbst erzeugt. Von sich aus kommt die Leistung nie zurück.
+
+**Die Zahl.** Kein positiver Schritt bei DR2 heißt
+`installation_margin > snr_max + 12`. Das höchste gemessene `snr_max`
+verlangt am 30.11. eine Reserve von **27**; 30 deckt `snr_max` bis unter
++18 dB und lässt drei dB Luft. Herleitung, Messwerte und Abfragen:
+`docs/status/2026-11-30-sendeleistung-reserve.md`, Zusicherungen in
+`infra/chirpstack/tests/test_sendeleistung_reserve.py`.
+
+**Dauer:** zwei Minuten Rollout, danach eine halbe Stunde zusehen. Die
+Kontrolle nach 48 Stunden ist ein eigener Handgriff.
+
+> **Was dieser Handgriff nicht behebt.** Die Geräte senden seit dem
+> 28.11. mit 371 ms statt 57 ms Sendezeit — die Kanalbelegung ist von
+> 0,34 auf 2,24 % gestiegen (4,49 % bei `nbTrans` 2). Bleibt nach dem
+> Rollout bei **allen** Geräten gleichmäßig ein Rest Verlust stehen, ist
+> das die Sendezeit und nicht die Leistung; dagegen hilft nur DR3 statt
+> DR2 (dann fallen 046 und 056 heraus) oder weniger Meldungen je Stunde.
+> Die Reserve gibt die Leistung zurück, sie macht die Meldungen nicht
+> kürzer.
+
+> **Nicht im Merge-Fenster nebenbei.** Das ist eine Funk-Änderung für
+> **alle** Geräte gleichzeitig. Sie gehört an den Anfang eines
+> Zeitfensters, in dem jemand eine halbe Stunde hinsieht — nicht an
+> sein Ende.
+
+### 0. Vorbedingung
+
+**0.1** Der PR ist gemergt und der Pull ist durch — SSH (Server, root):
+
+```bash
+cd /opt/heizung-sonnblick && git log --oneline -1 && git rev-parse --short HEAD
+```
+
+**0.2** Rückfallpunkt notieren (derselbe Befehl, Ausgabe aufschreiben).
+
+**0.3** Die Datei im Repo trägt beide Zahlen:
+
+```bash
+grep -n '^[[:space:]]*\(installation_margin\|max_dr\)' /opt/heizung-sonnblick/infra/chirpstack/configuration/region_eu868.toml
+```
+
+*Erwartet:* genau zwei Zeilen, `installation_margin = 30.0` und
+`max_dr = 2`. **Steht `max_dr` nicht mehr auf 2, hier abbrechen** — die
+Reserve allein zieht die Geräte innerhalb von Stunden wieder auf DR5
+hoch, und der Verlust der Problemgeräte kommt mit.
+
+### 1. Konfiguration neu rendern (Sidecar, im Vordergrund)
+
+SSH (Server, root):
+
+```bash
+cd /opt/heizung-sonnblick/infra/deploy && docker compose -f docker-compose.prod.yml up --force-recreate --no-deps chirpstack-init
+```
+
+**Der Sidecar muss mit `exit 0` enden.** Steht in seiner Ausgabe ein
+Fehler, ist die gerenderte Konfiguration falsch — dann **nicht**
+weitergehen.
+
+### 2. ChirpStack neu starten
+
+SSH (Server, root):
+
+```bash
+cd /opt/heizung-sonnblick/infra/deploy && docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps chirpstack
+```
+
+**Die zwei `up`-Aufrufe sind nicht austauschbar** — Begründung in §10bj
+Schritt 2: ohne den Sidecar-Lauf liest ChirpStack die alte Fassung aus
+dem Named Volume, und der fehlende Effekt sieht aus wie ein falscher
+Wert.
+
+**Mosquitto wird dabei nicht angefasst.** Das Gateway hängt daran und
+bleibt unberührt.
+
+### 3. Prüfung: stehen die Zahlen im gerenderten Volume
+
+SSH (Server, root):
+
+```bash
+docker run --rm -v deploy_chirpstack_config_rendered:/vol:ro alpine:3.20 grep '^[[:space:]]*installation_margin' /vol/region_eu868.toml
+```
+
+*Erwartet:* `installation_margin = 30.0`.
+
+```bash
+docker run --rm -v deploy_chirpstack_config_rendered:/vol:ro alpine:3.20 grep '^[[:space:]]*max_dr' /vol/region_eu868.toml
+```
+
+*Erwartet:* `max_dr = 2`.
+
+> **Kein Zeilenfenster auf diese Datei.** `sed -n '40,60p'` oder `cat`
+> auf `region_eu868.toml` zeigt den Block
+> `[regions.gateway.backend.mqtt]` mit, und darin stehen **MQTT-Benutzer
+> und -Passwort** im Klartext — der Sidecar hat sie beim Rendern
+> eingesetzt. Gezielt greppen, nie blättern (§5.89).
+
+> **Der Anker `^[[:space:]]*` ist nicht Zierde.** Der Kopf der Datei
+> erklärt die Entscheidung und nennt beide Schlüssel dabei mehrfach im
+> Kommentar. Ein `grep` ohne Anker liefert den halben Kommentar und ein
+> `grep -c` eine Zahl, die nichts bedeutet (§5.88).
+
+### 4. Kontrolle
+
+**4.1 Keine Neustart-Schleife** — der wichtigste Blick, **zweimal mit
+einer Minute Abstand**:
+
+```bash
+docker ps --filter name=deploy-chirpstack-1 --format '{{.Status}}'
+```
+
+*Erwartet:* `Up …`, und die Laufzeit wächst. Zählt sie wieder bei
+Sekunden an, startet der Dienst in Schleife — dann sofort Schritt 6.
+
+**4.2 Die Regionen wurden gelesen, ohne Beanstandung:**
+
+```bash
+docker logs deploy-chirpstack-1 --since 5m 2>&1 | grep -c 'Setting up regions'
+```
+
+*Erwartet:* **1**.
+
+```bash
+docker logs deploy-chirpstack-1 --since 5m 2>&1 | grep -c -iE 'TOML parse error|invalid type'
+```
+
+*Erwartet:* **0**.
+
+**4.3 Nach 30 Minuten: steht die Leistung aller Geräte auf Stufe 0.**
+Das ist die Prüfung, auf die es ankommt — eine Zeile, die aus unserer
+Datenbank die DevEUI zum Etikett holt und das ChirpStack-Protokoll
+danach filtert:
+
+```bash
+docker exec deploy-db-1 psql -U heizung -d heizung -tAc "SELECT lower(dev_eui)||' '||label FROM device WHERE label IN ('001','004','010','044','091','095','108') AND retired_at IS NULL" > /tmp/m && docker logs deploy-chirpstack-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep 'LinkADRReq acknowledged' | awk 'NR==FNR{lab[$1]=$2;next}{e="";p="";d="";for(i=1;i<=NF;i++){if($i~/^dev_eui=/)e=substr($i,9);else if($i~/^tx_power_index=/)p=substr($i,16);else if($i~/^dr=/)d=substr($i,4)}if(e in lab)last[lab[e]]=lab[e]" tx_power_index="p" dr="d" zuletzt "$1}END{for(k in last)print last[k]}' /tmp/m - | sort
+```
+
+*Erwartet:* je Gerät eine Zeile, `tx_power_index=0` und `dr=2`.
+
+**Diesmal antwortet die Zeile für alle Geräte**, anders als der
+allgemeine Vorbehalt in §10av Schritt 6a: ADR protokolliert nur bei
+**Änderung**, und dieser Rollout ist für jedes gedämpfte Gerät eine. Für
+001, 004 und 108 kann die Zeile fehlen — sie standen schon auf 0, dort
+ändert sich nichts. **Fehlt eine Zeile für 010, 044, 091 oder 095, ist
+das ein Befund** und keine Lücke im Protokoll.
+
+> **Keine Geheimnisse in dieser Ausgabe.** Gefiltert wird auf eine
+> Protokollzeile, die nur DevEUI, Leistungsstufe, Datenrate und
+> Zeitpunkt trägt. Für `print-ds` gilt weiter, was in §10bj Schritt 4.4
+> steht: **niemals ohne `grep`**, die Ausgabe enthält die
+> Sitzungsschlüssel im Klartext.
+
+> **Das Protokoll ist jung.** `docker logs` beginnt beim Start des
+> Behälters — der Behälter ist in Schritt 2 neu angelegt worden. Deshalb
+> steht hier nichts aus der Zeit vor dem Rollout, und deshalb ist diese
+> Zeile eine Kontrolle **danach** und kein Vorher-Nachher.
+
+**4.4 Nach 48 Stunden: die Wirkung, nicht die Mechanik** (§5.76). Ein
+Lauf über 48 Stunden mischt sonst beide Zustände; gebraucht werden zwei
+Fenster:
+
+```bash
+docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet --seit "2026-11-28 07:50" --bis "<Rollout-Zeitpunkt>"
+docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet --seit "<Rollout-Zeitpunkt>"
+```
+
+*Erwartet:* im **zweiten** Lauf die Verlustspalte von 010, 044, 091 und
+095 wieder unter 1 %, und die der Problemgeräte (001, 004, 027, Panel
+109) **nicht schlechter** als im ersten. Der zweite Teil ist der
+eigentliche Prüfstein: er zeigt, ob die zurückgegebene Leistung die
+Datenraten-Grenze untergräbt.
+
+**`--bis` gibt es seit dem PR „funkqualitaet: Fenster mit Ende"
+(30.11.2026).** Ist er nicht gemergt, liefert dieselbe Rechnung diese
+Abfrage — SSH (Server, root), ein Fenster vor und eines nach dem
+Umstellzeitpunkt, Ortszeit:
+
+```bash
+docker exec deploy-db-1 psql -U heizung -d heizung -c "WITH r AS ( SELECT device_id, time, fcnt, CASE WHEN fcnt < lag(fcnt) OVER (PARTITION BY device_id ORDER BY time) THEN 1 ELSE 0 END AS neu, CASE WHEN time < '2026-11-30 07:50+01' THEN 'vorher' ELSE 'nachher' END AS fenster FROM (SELECT device_id, time, fcnt FROM sensor_reading WHERE time >= '2026-11-28 07:50+01' AND time < '2026-12-02 07:50+01' AND fcnt IS NOT NULL UNION ALL SELECT device_id, time, fcnt FROM relay_reading WHERE time >= '2026-11-28 07:50+01' AND time < '2026-12-02 07:50+01' AND fcnt IS NOT NULL) q ), s AS ( SELECT device_id, fenster, fcnt, sum(neu) OVER (PARTITION BY device_id, fenster ORDER BY time) AS reihe FROM r ), g AS ( SELECT device_id, fenster, reihe, count(DISTINCT fcnt) AS empfangen, max(fcnt)-min(fcnt)+1 AS erwartet FROM s GROUP BY 1,2,3 ), p AS ( SELECT device_id, fenster, sum(empfangen) AS empfangen, sum(erwartet) AS erwartet FROM g GROUP BY 1,2 ) SELECT d.label, max(CASE WHEN fenster='vorher' THEN round(100.0*(erwartet-empfangen)/nullif(erwartet,0),1) END) AS vorher_proz, max(CASE WHEN fenster='nachher' THEN round(100.0*(erwartet-empfangen)/nullif(erwartet,0),1) END) AS nachher_proz FROM p JOIN device d ON d.id = p.device_id GROUP BY d.label ORDER BY 3 DESC NULLS LAST;"
+```
+
+**Die Grenzen dieser Abfrage, damit niemand die Zahlen überliest:** eine
+Lücke, die über den Umstellzeitpunkt hinwegreicht, zählt in keinem der
+beiden Fenster — jedes rechnet nur zwischen seiner ersten und letzten
+eigenen Nummer. Bei 48-Stunden-Fenstern ist das eine Meldung je Gerät.
+Und der Nenner sind die **erwarteten** Frames, wie in
+`services/paketverlust.py`; die Abfrage in §10av Schritt 6b teilt durch
+die empfangenen und liefert deshalb größere Zahlen. Zwei Nenner, zwei
+Wahrheiten — wer vergleicht, vergleicht innerhalb einer Abfrage.
+
+**4.5 Und der Blick, der die Gegenrichtung ausschließt:** der RSSI-Median
+der gedämpften Geräte muss zurück sein. Steigt er nicht, hat die Reserve
+nicht gewirkt, und die Ursache lag nicht bei der Leistung:
+
+```bash
+docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet --geraet 091 --stunden 6
+```
+
+*Erwartet:* RSSI-Median rund 10 bis 15 dB über dem Wert vom 29./30.11.
+
+### 5. Was dieser Handgriff nicht erledigt
+
+**Die Datenrate.** Sie bleibt bei DR2, und das ist die Absicht: über die
+Datenrate entscheidet `max_dr`, über die Leistung die Reserve. Mit 30
+passt sich von den drei Größen nur noch `nbTrans` an.
+
+**Eine Reserve je Gerät.** ChirpStack kennt `installation_margin` nur in
+der Region. Wer ein einzelnes Gerät anders behandeln will, braucht ein
+ADR-Plugin — und das ist am 15.11.2026 einmal schiefgegangen (§10av,
+Kasten oben).
+
+**Die Batterie.** Volle Sendeleistung kostet mehr als Stufe 7 — rund
+0,2 mAh am Tag gegen über 2000 mAh im Paar. Der Ventilmotor kostet
+mehr. Das ist eine Abwägung und kein Nebeneffekt, den jemand übersehen
+hat.
+
+### 6. Rückweg
+
+**Der Rückweg ist ein Revert-PR, kein Handgriff am Server.** Die
+Konfiguration wird aus dem Repo gerendert, und `deploy-pull.sh` macht
+`git reset --hard` — eine Änderung von Hand in `/opt/heizung-sonnblick`
+ist beim nächsten Pull wieder weg.
+
+```
+1. Revert-PR auf develop (eine Zeile: installation_margin 30.0 -> 20.0)
+2. Merge, Pull abwarten (bis 5 min)
+3. Schritt 1 und 2 von oben erneut
+4. Schritt 4.1 und 4.2 erneut
+```
+
+**Und er wirkt nicht symmetrisch.** Die Reserve zu erhöhen gibt die
+Leistung binnen eines Uplinks zurück — die Vorgeschichte der Geräte ist
+voll, seit dem 28.11. hat sich an ihrer Stufe nichts mehr geändert, also
+greift der negative Zweig sofort und mehrstufig. Sie zu senken nimmt die
+Leistung **über Stunden** wieder weg, eine Entscheidung je Uplink, und
+der alte Zustand ist nach etwa einem Tag zurück. Wer schnell zurück
+muss, sollte das wissen, bevor er es braucht.
+
+**Querverweise:** §10bj (die Datenraten-Grenze — derselbe Anlass, dieselbe
+Mechanik, und `max_dr = 2` bleibt), §10av (Reserve 10 → 20 am 16.11.2026
+und das zurückgezogene Plugin), §10bb (ChirpStack in der
+Neustart-Schleife: der Notgriff, wenn Schritt 4.1 fehlschlägt), §5.76
+(Wirkung statt Mechanik — Schritt 4.4), §5.88 (`grep -c` ohne Anker),
+§5.89 (kein Zeilenfenster auf Konfigdateien),
+`infra/chirpstack/tests/test_sendeleistung_reserve.py` (die Zusicherungen
+im echten Abbild), `docs/status/2026-11-30-sendeleistung-reserve.md`.
