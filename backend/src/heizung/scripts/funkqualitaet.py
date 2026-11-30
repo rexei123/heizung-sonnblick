@@ -18,6 +18,29 @@ Aufruf (Prod-Container heisst ``deploy-api-1``):
 ``--seit`` ist **Ortszeit** (Europe/Vienna), weil der Mensch sie so
 aufgeschrieben hat. Ohne Angabe gilt ``--stunden`` (Vorgabe 24).
 
+**``--bis`` setzt das Ende des Fensters** (30.11.2026). Ohne Angabe ist
+das Ende „jetzt"; mit Angabe liegt das Fenster in der Vergangenheit:
+
+    # zwei Fenster, fair vergleichbar: 48 h davor, 48 h danach
+    ... funkqualitaet --seit "2026-11-28 07:50" --bis "2026-11-30 07:50"
+    ... funkqualitaet --seit "2026-11-30 07:50"
+
+    # dasselbe Ende, Laenge aus --stunden
+    ... funkqualitaet --bis "2026-11-30 07:50" --stunden 48
+
+**Der Anlass** ist die Umstellung der Sendeleistung am 30.11.2026
+(RUNBOOK Paragraph 10bl): „vorher gegen nachher" war bis dahin nur mit
+einer SQL-Abfrage von Hand zu bekommen, und ein Lauf ueber 96 Stunden
+mischt beide Zustaende in **eine** Zahl, die dann nichts mehr belegt.
+
+**Das Ende gehoert nicht mehr dazu** (``time < bis``). Zwei Fenster, die
+an derselben Uhrzeit aneinanderstossen, zaehlen damit keine Meldung
+doppelt — dieselbe Grenze wie in der Abfrage in Paragraph 10bl.
+
+**Einen Zweitnamen ``--von`` gibt es nicht.** Zwei Schalter fuer einen
+Anfang waeren zwei Namen fuer eine Sache, und der Hilfetext muesste
+erklaeren, dass sie dasselbe tun (Paragraph 0 S6).
+
 **Es wird nichts gesendet.** Dieses Werkzeug liest, deshalb hat es
 keinen ``--ausfuehren``-Schalter.
 
@@ -111,8 +134,38 @@ def _parse_seit(text: str) -> datetime:
     return roh.astimezone(UTC)
 
 
+def _fenster(
+    *, seit: str | None, bis: str | None, stunden: int, jetzt: datetime
+) -> tuple[datetime, datetime]:
+    """Anfang und Ende des Fensters, beides in UTC.
+
+    **Die Uhr wird einmal gelesen**, nicht an zwei Stellen: vorher
+    rechnete der Anfang gegen ein ``now()`` und die Fensterlaenge gegen
+    ein zweites. Zwei Zeitquellen in einer Rechnung sind dieselbe Falle
+    wie in Paragraph 5.59, nur um Millisekunden statt um Stunden.
+
+    Die Regel ist eine Zeile: **das Ende ist ``--bis`` oder jetzt, der
+    Anfang ist ``--seit`` oder das Ende minus ``--stunden``.** Damit
+    bedeutet ``--bis`` ohne ``--seit`` „die letzten N Stunden **vor**
+    diesem Zeitpunkt" — genau der Vergleich, fuer den der Schalter
+    gebaut ist.
+
+    Ein Fenster ohne Dauer wird abgewiesen und nicht leer ausgegeben.
+    Eine leere Tabelle sieht aus wie „kein Funk" und waere eine Aussage
+    ueber die Anlage statt ueber die Eingabe.
+    """
+    ende = _parse_seit(bis) if bis else jetzt
+    ab = _parse_seit(seit) if seit else ende - timedelta(hours=stunden)
+    if ab >= ende:
+        raise ValueError(
+            f"--seit ({_ortszeit(ab)}) liegt nicht vor --bis ({_ortszeit(ende)}) — "
+            "das Fenster hat keine Dauer"
+        )
+    return ab, ende
+
+
 async def _empfangsdaten(
-    session: AsyncSession, device_id: int, ab: datetime, *, art: DeviceKind
+    session: AsyncSession, device_id: int, ab: datetime, bis: datetime, *, art: DeviceKind
 ) -> tuple[int | None, int | None, Decimal | None, Decimal | None]:
     """RSSI und SNR, kleinster Wert und Mittelwert der Reihe.
 
@@ -139,6 +192,7 @@ async def _empfangsdaten(
             select(quelle.rssi_dbm, quelle.snr_db)
             .where(quelle.device_id == device_id)
             .where(quelle.time >= ab)
+            .where(quelle.time < bis)
         )
     ).all()
 
@@ -152,13 +206,8 @@ async def _empfangsdaten(
     )
 
 
-async def _lade(args: argparse.Namespace) -> int:
-    ab = (
-        _parse_seit(args.seit)
-        if args.seit
-        else datetime.now(tz=UTC) - timedelta(hours=args.stunden)
-    )
-    stunden = max(1, round((datetime.now(tz=UTC) - ab).total_seconds() / 3600))
+async def _lade(args: argparse.Namespace, *, ab: datetime, bis: datetime) -> int:
+    stunden = max(1, round((bis - ab).total_seconds() / 3600))
 
     async with SessionLocal() as session:
         stmt = select(Device).where(Device.retired_at.is_(None)).order_by(Device.label)
@@ -179,20 +228,26 @@ async def _lade(args: argparse.Namespace) -> int:
 
         zeilen: list[Zeile] = []
         for geraet in geraete:
-            verlust = await paketverlust.fuer_geraet(session, geraet, stunden=stunden, ab=ab)
+            verlust = await paketverlust.fuer_geraet(
+                session, geraet, stunden=stunden, ab=ab, bis=bis
+            )
             # Seit Migration 0041 gilt der Pfad fuer **beide** Gerätearten;
             # vorher stand hier ein Zweig, der Relais auf None setzte.
             rssi_min, rssi_med, snr_min, snr_med = await _empfangsdaten(
-                session, geraet.id, ab, art=geraet.kind
+                session, geraet.id, ab, bis, art=geraet.kind
             )
             zeilen.append(Zeile(geraet, verlust, rssi_min, rssi_med, snr_min, snr_med))
 
-    _zeige(zeilen, ab=ab)
+    _zeige(zeilen, ab=ab, bis=bis)
     return 0
 
 
-def _zeige(zeilen: list[Zeile], *, ab: datetime) -> None:
-    print(f"\nFunkqualitaet seit {_ortszeit(ab)} Ortszeit ({ZONE})\n")
+def _zeige(zeilen: list[Zeile], *, ab: datetime, bis: datetime) -> None:
+    # **Beide Grenzen in der Kopfzeile, immer.** Vorher stand dort nur
+    # „seit X", und das Ende war stillschweigend „jetzt". Wer zwei
+    # Ausgaben nebeneinanderlegt, muss an der Zahl sehen, welches Fenster
+    # sie meint — sonst vergleicht er zwei Zeitraeume, die er nicht kennt.
+    print(f"\nFunkqualitaet von {_ortszeit(ab)} bis {_ortszeit(bis)} Ortszeit ({ZONE})\n")
 
     kopf = [
         "Geraet",
@@ -265,6 +320,11 @@ def main() -> int:
         help='Beginn des Fensters in ORTSZEIT, z. B. "2026-11-02 07:05".',
     )
     parser.add_argument(
+        "--bis",
+        help='Ende des Fensters in ORTSZEIT, z. B. "2026-11-30 07:50". '
+        "Ohne Angabe: jetzt. Der Zeitpunkt selbst gehoert nicht mehr dazu.",
+    )
+    parser.add_argument(
         "--stunden",
         type=int,
         default=24,
@@ -276,13 +336,24 @@ def main() -> int:
 
 
 def _verteile(args: argparse.Namespace) -> int:
-    """Startet den Lauf — **und nur das**.
+    """Rechnet das Fenster und startet den Lauf — **und nur das**.
 
     Eigene Funktion aus demselben Grund wie in ``geraetegrenzen``: ein
     Test, der ``main()`` aufruft, startet sonst mit ``asyncio.run`` einen
     zweiten Event-Loop mitten in der pytest-Sitzung (Paragraph 5.14).
+
+    **Das Fenster wird hier gerechnet und nicht im Lauf**, damit eine
+    unbrauchbare Eingabe auffaellt, bevor eine Verbindung aufgebaut und
+    eine leere Tabelle gedruckt wird.
     """
-    return asyncio.run(_lade(args))
+    try:
+        ab, bis = _fenster(
+            seit=args.seit, bis=args.bis, stunden=args.stunden, jetzt=datetime.now(tz=UTC)
+        )
+    except ValueError as exc:
+        print(f"Abbruch: {exc}")
+        return 2
+    return asyncio.run(_lade(args, ab=ab, bis=bis))
 
 
 if __name__ == "__main__":

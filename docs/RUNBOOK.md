@@ -10543,6 +10543,27 @@ docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet \
 `--seit` ist **Ortszeit**. Das Werkzeug liest nur; es hat keinen
 `--ausführen`-Schalter, weil es nichts sendet.
 
+> **`--bis` setzt das Ende des Fensters** (ab 30.11.2026, ebenfalls
+> Ortszeit). Ohne Angabe ist das Ende „jetzt"; mit Angabe liegt das
+> Fenster in der Vergangenheit. Das braucht man, sobald eine Zahl einen
+> **Eingriff** belegen soll — ein Lauf über beide Zustände mischt sie in
+> eine Zahl, die dann nichts mehr belegt:
+>
+> ```bash
+> docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet >     --seit "2026-11-28 07:50" --bis "2026-11-30 07:50"
+> docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet >     --bis "2026-11-30 07:50" --stunden 48
+> ```
+>
+> Die Regel ist eine Zeile: **das Ende ist `--bis` oder jetzt, der Anfang
+> ist `--seit` oder das Ende minus `--stunden`.** Der genannte Zeitpunkt
+> gehört **nicht mehr** dazu, damit zwei aneinanderstoßende Fenster keine
+> Meldung doppelt zählen. Ein verdrehtes Fenster bricht mit
+> Rückgabewert 2 ab, statt eine leere Tabelle zu drucken — null Zeilen
+> sähen aus wie „kein Funk im ganzen Haus".
+>
+> Einen Zweitnamen `--von` gibt es nicht: `--seit` **ist** der Anfang
+> (§0 S6). Einzelheiten: `docs/status/2026-11-30-funkqualitaet-fenster.md`.
+
 *Erwartet:* eine Zeile mit `empf.`, `erw.`, `verl.`, `Verlust`,
 `Neust.`, erster und letzter Meldung. Zum Vergleich daneben die Vickis:
 
