@@ -39,7 +39,47 @@
     # **Was es nicht behebt:** die Datenrate. Der Algorithmus senkt sie
     # nie (nur eine Klammer bei ``dr > max_dr``). Relais 108 bleibt
     # deshalb auf DR3 eingeklemmt, und dafuer gibt es das ADR-Plugin.
-    installation_margin = 20.0
+    # **Nachtrag 30.11.2026: 20 -> 30.** Die Grenze ``max_dr = 2`` vom
+    # 28.11. hat die Problemgeraete in Ordnung gebracht -- 004 von 44 auf
+    # 12 %, 001 von 37 auf 16 %, Panel 109 von 33 auf 7 %, 027 von 22 auf
+    # 3 % -- und dabei die vorher **guten** verdorben: 091 von 0,7 auf
+    # 15 %, 095 von 0 auf 12 %, 044 von 0 auf 11 %, Relais 108 von 3,5
+    # auf 12,3 %.
+    #
+    # **Gemessen am 30.11., nicht vermutet.** 010, 044 und 095 standen auf
+    # ``tx_power_index 7``, 091 auf 6; die Problemgeraete 001, 004 und 108
+    # unveraendert auf 0. Der RSSI-Median derselben Geraete ist um 10 bis
+    # 15 dB gefallen (die Spanne der acht Leistungsstufen ist 14 dB, der
+    # Rest ist Streuung des Medians), waehrend er bei den Problemgeraeten
+    # steht. Zahlen und Abfragen:
+    # ``docs/status/2026-11-30-sendeleistung-reserve.md``.
+    #
+    # **Das ist kein Nebeneffekt, das ist der Algorithmus.** Steht ein
+    # Geraet auf ``dr == max_dr``, wird jeder positive Schritt zur
+    # **Leistungsabsenkung** (``adr/default.rs`` Zeile 29-38), und zwar
+    # mehrstufig in einem Durchlauf. Zurueck geht es nur ueber negative
+    # Schritte, und die verlangen zuvor 20 empfangene Meldungen auf
+    # derselben Stufe (dort Zeile 181). Gesenkt wird sofort, gehoben nach
+    # Stunden -- und weil ``get_max_snr`` nur die **angekommenen**
+    # Meldungen sieht, bemerkt ADR den Verlust nicht, den es selbst
+    # erzeugt. Von sich aus kommt die Leistung nie zurueck.
+    #
+    # **Die Zahl, nachrechenbar.** Kein positiver Schritt bei DR2 heisst
+    #
+    #     snr_max - (-15) - installation_margin < 3
+    #
+    # also ``installation_margin > snr_max + 12``. Der hoechste gemessene
+    # ``snr_max`` im Haus verlangt am 30.11. eine Reserve von **27**; 30
+    # deckt ``snr_max`` bis unter +18 dB und laesst drei dB Luft, bevor
+    # wieder ein Geraet anfaengt, Leistung abzugeben.
+    #
+    # **Ueber die Datenrate entscheidet weiter ``max_dr = 2``, nicht die
+    # Reserve.** Das war bis zum 28.11. anders und ist der Grund, warum 30
+    # damals verworfen wurde: die Reserve bremste beides. Jetzt steht die
+    # Leistung aller Geraete auf Stufe 0, die Datenrate auf DR2, und
+    # anpassen tut sich nur noch ``nbTrans`` -- eine Regel in einem Satz
+    # statt zweier Regler, die gegeneinander arbeiten (Paragraph 0 S6).
+    installation_margin = 30.0
     rx_window = 0
     rx1_delay = 1
     rx1_dr_offset = 0
