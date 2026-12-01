@@ -7153,7 +7153,7 @@ Backup zu zweifeln. Ein Rückweg ohne eigene Prüfung ist kein Rückweg.
 > die Anlage 31 Minuten stillgelegt hat:
 >
 > ```
-> New client connected from 213.153.54.49:21331 as auto-0FC0BE47-…
+> New client connected from <Hotel-IP>:21331 as auto-0FC0BE47-…
 >     (p4, c1, k30, u'gateway-ug65')
 > ```
 >
@@ -14219,9 +14219,9 @@ dem Hotel kommt.
 | Frage | Antwort, gemessen |
 |---|---|
 | Läuft der Broker mit Auth? | `mosquitto.prod.conf` ist geladen: `allow_anonymous false`, `password_file`. Ein Test ohne Passwort endet mit **„not authorised"** |
-| Von welcher IP kommt das Gateway? | **213.153.54.49** (Verbindungszeile im Mosquitto-Log) |
+| Von welcher IP kommt das Gateway? | aus der Verbindungszeile im Mosquitto-Log abgelesen — **die Adresse steht nicht in diesem Repo**, sondern auf dem Server in `/etc/default/mqtt-firewall` |
 | Ist die IP stabil? | **1078 SSH-Anmeldungen** über Wochen, **alle** von dieser IP |
-| Ist sie zugesagt? | **Ja — die externe IT hat am 01.12.2026 bestätigt, dass 213.153.54.49 eine feste Provider-IP ist** |
+| Ist sie zugesagt? | **Ja — die externe IT hat am 01.12.2026 bestätigt, dass die Hotel-IP eine feste Provider-IP ist** |
 | Steht schon etwas in `DOCKER-USER`? | **Nein**, die Kette ist leer |
 
 **Die Bestätigung der externen IT ist der Grund, warum diese Sperre
@@ -14306,7 +14306,7 @@ Legt die Unit ab, schaltet sie ein (**ohne** zu starten) und erzeugt
 grep HOTEL_IP /etc/default/mqtt-firewall
 ```
 
-*ERWARTET:* `HOTEL_IP=213.153.54.49`. Steht dort der Platzhalter, ist die
+*ERWARTET:* `HOTEL_IP=` mit der **bestätigten Hotel-IP**. Steht dort noch der Platzhalter `203.0.113.1`, ist die
 Zeile zu ändern — das Skript weigert sich gegen eine **fehlende**
 Adresse, nicht gegen eine **falsche**. Die richtige steht im
 Mosquitto-Log:
@@ -14433,7 +14433,7 @@ Wer die Quellen sehen will, hängt für die Dauer der Messung eine
 Protokollregel davor:
 
 ```bash
-iptables -I DOCKER-USER 1 -i eth0 -p tcp --dport 1883 ! -s 213.153.54.49 -j LOG --log-prefix "mqtt-drop " -m comment --comment "mqtt-hotel-log"
+iptables -I DOCKER-USER 1 -i eth0 -p tcp --dport 1883 ! -s "$(grep '^HOTEL_IP=' /etc/default/mqtt-firewall | cut -d= -f2-)" -j LOG --log-prefix "mqtt-drop " -m comment --comment "mqtt-hotel-log"
 journalctl -k --since '10 min ago' | grep mqtt-drop
 ```
 

@@ -43,7 +43,13 @@ pytestmark = pytest.mark.skipif(
     reason="braucht POSIX-bash (CI: ubuntu)",
 )
 
-HOTEL_IP = "213.153.54.49"
+#: **Eine Beispiel-Adresse, nicht die echte** (RFC 5737, 203.0.113.0/24).
+#: Die echte Hotel-IP steht auf dem Server in
+#: ``/etc/default/mqtt-firewall`` und nicht in diesem oeffentlichen
+#: Repo. Fuer die Zusicherungen hier ist sie ohnehin beliebig: geprueft
+#: wird, **dass** die konfigurierte Adresse in die RETURN-Regel kommt,
+#: nicht welche.
+HOTEL_IP = "203.0.113.49"
 
 #: Eine Attrappe mit Gedaechtnis: ``-I`` schreibt vorne an, ``-D``
 #: loescht eine Zeilennummer, ``-L`` numeriert und erfindet Zaehler. Ohne
@@ -225,13 +231,13 @@ def test_ohne_hotel_ip_wird_keine_regel_gesetzt(umgebung: Umgebung) -> None:
     assert umgebung.regeln() == []
 
 
-@pytest.mark.parametrize("falsch", ["213.153.54", "213.153.54.49/32", "hotel", ""])
+@pytest.mark.parametrize("falsch", ["203.0.113", "203.0.113.49/32", "hotel", ""])
 def test_eine_unbrauchbare_ip_wird_abgewiesen(umgebung: Umgebung, falsch: str) -> None:
     """Der Tippfehler ist der wahrscheinlichste Weg, das Gateway auszusperren.
 
     ``/32`` ist mit Absicht dabei: ``iptables`` nimmt es, aber es ist
     nicht das, was in der Konfiguration vereinbart ist — und wer es
-    einmal durchlaesst, bekommt beim naechsten Mal ``213.153.54.0/24``
+    einmal durchlaesst, bekommt beim naechsten Mal ``203.0.113.0/24``
     hinein, also ein ganzes Netz.
     """
     umgebung.setze_konfig(f"HOTEL_IP={falsch}\nWAN_IF=\n")
@@ -253,7 +259,7 @@ def test_eine_unbrauchbare_ip_wird_abgewiesen(umgebung: Umgebung, falsch: str) -
 def test_ipv6_wird_gesperrt_und_hat_keine_ausnahme(umgebung: Umgebung) -> None:
     """Das Gateway kommt ueber IPv4 — eine v6-Ausnahme haette keinen Nutzer.
 
-    Und sie waere nicht nur nutzlos: ``-s 213.153.54.49`` in
+    Und sie waere nicht nur nutzlos: ``-s <IPv4>`` in
     ``ip6tables`` ist keine gueltige Adresse, die Regel wuerde gar nicht
     gesetzt und die Sperre damit vielleicht auch nicht.
     """
