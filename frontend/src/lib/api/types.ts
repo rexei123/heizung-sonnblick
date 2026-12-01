@@ -1257,39 +1257,6 @@ export interface DashboardKpi {
   platte_prozent: number;
   platte_frei_gb: number;
   platte_warnt: boolean;
-  /**
-   * 27.11.2026: Zimmer, deren **Abreise** in den letzten 24 Stunden
-   * verstrichen ist und für die keine neue Belegung läuft.
-   *
-   * Der Fall, den das Handbuch beschreibt: ein Gast bleibt länger,
-   * niemand ändert das Datum, und die Steuerung setzt das Zimmer am
-   * ursprünglichen Abreisetag auf frei. Der Gast kommt abends in ein
-   * kühles Zimmer zurück.
-   *
-   * **Leere Liste ist der Normalfall**; der Hinweis erscheint dann nicht.
-   */
-  abreise_zimmer: AbreiseZimmer[];
-}
-
-/** Ein Zimmer mit verstrichener Abreise (27.11.2026). */
-export interface AbreiseZimmer {
-  room_id: number;
-  zimmer: string;
-  /** Volle Stunden seit der Abreise. 0 heißt „in dieser Stunde". */
-  stunden_her: number;
-  /**
-   * Eine **Spur**, kein Urteil.
-   *
-   * `drehrad` — jemand hat am Thermostat gedreht, und die Steuerung hat
-   * die Verstellung abgelehnt, weil das Zimmer als frei gilt. Das ist
-   * der stärkste Hinweis, den die Anlage auf einen anwesenden Gast hat.
-   * `uebersteuerung` — die Rezeption hat nach der Abreise eine
-   * Wunschtemperatur gesetzt; dann weiß sie es schon, und falsch steht
-   * die **Belegung**.
-   * `keines` — nichts gesehen. Nicht „leer": die meisten Gäste drehen
-   * nicht am Thermostat.
-   */
-  zeichen: "drehrad" | "uebersteuerung" | "keines";
 }
 
 // ---------------------------------------------------------------------------
