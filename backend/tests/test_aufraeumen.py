@@ -18,8 +18,14 @@ die Meldungen des **ganzen Hauses** im Zehn-Minuten-Fenster, und die
 Reste haben zweimal mitgezaehlt. In CI blieb alles gruen, dort ist die
 Datenbank frisch.
 
-Diese Datei prueft die drei Zusicherungen, auf die sich die Aufrufer
+Diese Datei prueft die Zusicherungen, auf die sich die Aufrufer
 verlassen -- und die erste ist die, die gefehlt hat.
+
+**Seit dem 01.12.2026 steht der Geraete-Teil als eigener Helfer da**
+(``purge_devices_by_eui``). Sechs Dateien legen Geraete an, ohne ihre
+Zimmer mit einem Praefix zu benennen; sie rufen diesen Teil direkt.
+Dieselbe Arbeit an zwei Stellen waeren zwei Wahrheiten
+(Paragraph 5.53), deshalb ruft der grosse Helfer den kleinen.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ from heizung.models.heating_zone import HeatingZone
 from heizung.models.room import Room
 from heizung.models.room_type import RoomType
 from heizung.models.sensor_reading import SensorReading
-from tests.conftest import purge_test_data_by_prefix
+from tests.conftest import purge_devices_by_eui, purge_test_data_by_prefix
 
 TEST_DB_URL = os.environ.get("TEST_DATABASE_URL")
 SKIP_REASON = "TEST_DATABASE_URL nicht gesetzt"
@@ -299,3 +305,91 @@ async def test_ohne_muster_bleibt_das_geraet_liegen(maker: Any) -> None:
             "das Geraet ist weg oder hat noch eine Zone -- dann ist der Fremdschluessel "
             "nicht mehr ON DELETE SET NULL, und der Docstring des Helfers gehoert nachgezogen"
         )
+
+
+# ---------------------------------------------------------------------------
+# Der Geraete-Helfer fuer sich (01.12.2026)
+# ---------------------------------------------------------------------------
+
+
+async def test_der_geraete_helfer_loescht_geraet_und_messwerte(maker: Any) -> None:
+    """Ohne Zimmer, ohne Zone, ohne Praefix am Raum — nur das Muster.
+
+    Das ist der Fall der sechs Dateien, die bis zum 01.12.2026 kein
+    stabiles DevEUI-Praefix hatten: ihre Geraete haengen an keinem
+    Zimmer, das ein Muster traegt, und blieben nach jedem Gesamtlauf
+    liegen (gemessen: fuenf je Lauf).
+    """
+    eui = f"cafe0042{uuid.uuid4().hex[:8]}"
+    async with maker() as session:
+        session.add(
+            Device(
+                dev_eui=eui,
+                kind=DeviceKind.THERMOSTAT,
+                vendor=DeviceVendor.MCLIMATE,
+                model="vicki",
+            )
+        )
+        await session.flush()
+        geraet_id = int(
+            await session.scalar(text("SELECT id FROM device WHERE dev_eui = :e"), {"e": eui}) or 0
+        )
+        session.add(
+            SensorReading(
+                time=datetime.now(tz=UTC),
+                device_id=geraet_id,
+                fcnt=1,
+                temperature=Decimal("21.0"),
+            )
+        )
+        await session.commit()
+
+    async with maker() as session:
+        # **Committet nicht** — der Aufrufer besitzt die Transaktion
+        # (Paragraph 5.61). Ohne das Commit hier stuende das Geraet noch.
+        await purge_devices_by_eui(session, GERAETE_MUSTER)
+        await session.commit()
+
+    async with maker() as session:
+        assert (
+            await _zaehle(session, "SELECT count(*) FROM device WHERE dev_eui = :e", {"e": eui})
+            == 0
+        )
+        assert (
+            await _zaehle(
+                session,
+                "SELECT count(*) FROM sensor_reading WHERE device_id = :i",
+                {"i": geraet_id},
+            )
+            == 0
+        ), "die Messwerte des Geraets sind liegen geblieben"
+
+
+async def test_der_geraete_helfer_laesst_fremde_geraete_stehen(maker: Any) -> None:
+    """Die Gegenprobe. Ein Helfer, der zu viel loescht, ist schlimmer als keiner.
+
+    Ohne diese Zusicherung waere ein Muster wie ``%`` gruen — und es
+    wuerde beim naechsten Lauf die Geraete einer fremden Datei mitnehmen.
+    """
+    async with maker() as session:
+        session.add(
+            Device(
+                dev_eui=FREMD_EUI,
+                kind=DeviceKind.THERMOSTAT,
+                vendor=DeviceVendor.MCLIMATE,
+                model="vicki",
+            )
+        )
+        await session.commit()
+
+    async with maker() as session:
+        await purge_devices_by_eui(session, GERAETE_MUSTER)
+        await session.commit()
+
+    async with maker() as session:
+        assert (
+            await _zaehle(
+                session, "SELECT count(*) FROM device WHERE dev_eui = :e", {"e": FREMD_EUI}
+            )
+            == 1
+        ), "der Helfer hat ein fremdes Geraet mitgenommen"
