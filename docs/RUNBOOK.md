@@ -12786,8 +12786,12 @@ Chunk vorher, 2,6 MB nachher — Faktor 57**. Das ist eine Messung an
 nachgebauten Daten; der Trockenlauf unten nennt den Faktor, den **diese**
 Datenbank erreicht hat, sobald der erste echte Lauf gelaufen ist.
 
-**Es läuft nicht von selbst.** Kein Timer, keine Policy, kein Aufruf aus
-einer Migration. Jeder Lauf ist ein Handgriff in einem Wartungsfenster.
+**Dieser Befehl läuft nicht von selbst** — er tut nur, was dasteht, und
+nur, wenn jemand ihn tippt. **Daneben gibt es seit dem 01.12.2026 eine
+Policy** (§10bm, Migration `0043`): sie nimmt die Chunks, die neu jenseits
+der Grenze landen, einmal täglich um 03:00. Dieser Abschnitt bleibt der Weg
+für den Rückstand, für den Rückweg und für jeden Fall, in dem jetzt Platz
+gebraucht wird.
 
 ### Schritt 1 — nachsehen, ohne etwas zu ändern
 
@@ -12865,12 +12869,13 @@ dieser Schritt in ein Fenster, in dem jemand am Rechner sitzt.
 
 ### Was dieser Handgriff nicht löst
 
-**Er wiederholt sich nicht von selbst.** Nach dem Lauf wächst
-`event_log` weiter, und in einigen Wochen stehen neue Chunks jenseits der
-Grenze. Die dauerhafte Antwort wäre eine Verdichtungs-Policy
-(`add_compression_policy`), die TimescaleDB selbst anwendet — das ist
-eine eigene Entscheidung und ein eigener PR, weil sie etwas automatisch
-tut, was heute ausdrücklich von Hand geschieht.
+**Er wiederholte sich nicht von selbst — bis zum 01.12.2026.** Nach dem
+Lauf wächst `event_log` weiter, und in einigen Wochen stehen neue Chunks
+jenseits der Grenze. Hier stand, die dauerhafte Antwort wäre eine
+Verdichtungs-Policy und „eine eigene Entscheidung und ein eigener PR".
+Die Entscheidung ist gefallen: Migration `0043` legt sie an, **§10bm**
+beschreibt sie. Was dieser Handgriff weiter löst, ist der Rückstand und
+der Rückweg — beides kann eine Policy nicht.
 
 **Ein gelöschtes Zimmer nimmt seinen Trace trotzdem mit.** Verdichtung
 schützt ihn nicht; die Vorprüfung vom 27.11.2026 hat gezeigt, dass
@@ -13132,7 +13137,7 @@ an das UG65 kommt (Schritt 1d).
 
 ---
 
-### Schritt 0 — Vorbereitung. Ohne diese vier Antworten fängt der Termin nicht an
+### Schritt 0 — Vorbereitung. Ohne diese fünf Antworten fängt der Termin nicht an
 
 **0a. Läuft ein Montage- oder Eingangstest?** (§0.3, Pflicht-Frage)
 
@@ -13185,6 +13190,36 @@ ufw status numbered
 *ERWARTET:* elf Dienste `Up`; zweistellige Gerätezahl; die Platte unter
 der Warnschwelle. **Diese Ausgabe aufschreiben** — sie ist der Vergleich
 für jede Prüfung danach (§5.0a).
+
+**0e. Den Deploy-Timer anhalten — und nach jedem Neustart erneut.**
+
+```bash
+systemctl stop heizung-deploy-pull.timer && systemctl is-active heizung-deploy-pull.timer
+```
+
+*ERWARTET:* `inactive`.
+
+**Warum.** Der Timer zieht alle fünf Minuten `origin/develop` und ruft
+danach `docker compose up -d`. Feuert er mitten im Termin, steht ein
+zweiter Container-Neustart in derselben Messung — und den Lauf aus
+Schritt 3 bricht er ab.
+
+**Das ist am 01.12.2026 passiert.** Der Timer war angehalten, der Termin
+enthielt aber einen Server-Neustart, und die Unit ist `enabled`: nach dem
+Hochfahren lief sie wieder. Um 07:21 hat sie alle Container neu erstellt
+und die Verdichtung bei Chunk `_hyper_2_218` abgebrochen. Verloren ging
+dabei nichts — jeder Chunk ist eine eigene Transaktion —, aber der Lauf
+war unfertig, und der Grund war nicht zu sehen, sondern zu erraten.
+
+**Regel:** Wird in diesem Fenster neu gestartet, gehört 0e **unmittelbar
+nach dem Neustart noch einmal** ausgeführt. `systemctl stop` hält eine
+Unit bis zum Neustart an, nicht darüber hinaus; `disable` wäre das
+Gegenteil und bliebe hängen. Deshalb anhalten, wiederholen, und vor
+Schritt 3 **prüfen** statt sich erinnern.
+
+**Ein angehaltener Timer meldet sich nicht.** Schritt 4 startet ihn
+wieder, und zwar als **ersten** Befehl — ein ausgefallener Deploy
+schweigt wochenlang (§5.7).
 
 ---
 
@@ -13433,6 +13468,16 @@ Die ausführliche Begründung samt Rückweg steht in **§10bh**.
 > am 15.11.2026 schon einmal Zeit gekostet; deshalb steht er hier mit
 > seiner Bedingung.
 
+**Vorweg, jedes Mal:** steht der Deploy-Timer still?
+
+```bash
+systemctl is-active heizung-deploy-pull.timer
+```
+
+*ERWARTET:* `inactive`. *STOPP, wenn* `active` → 0e wiederholen, **dann**
+weiter. Diese drei Sekunden sind der Unterschied zwischen einem fertigen
+und einem abgebrochenen Lauf (01.12.2026, siehe 0e).
+
 Hier die Reihenfolge:
 
 **3a. Trockenlauf — zählt, ändert nichts**
@@ -13487,6 +13532,7 @@ ihre volle Größe. Deshalb `df` zuerst.
 ### Schritt 4 — gemeinsamer Abschluss
 
 ```bash
+systemctl start heizung-deploy-pull.timer
 docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml ps --format '{{.Service}}={{.Status}}'
 docker exec deploy-db-1 psql -U heizung -d heizung -c "SELECT count(*) AS messwerte, count(DISTINCT device_id) AS geraete, max(time) AT TIME ZONE 'Europe/Vienna' AS juengste FROM sensor_reading WHERE time > now() - interval '5 minutes';"
 ufw status verbose
@@ -13499,6 +13545,10 @@ systemctl list-timers --no-pager | grep heizung
 0d; die Timer `heizung-deploy-pull` und `heizung-backup` mit einer
 nächsten Fälligkeit.
 
+**Der erste Befehl ist der wichtigste.** Bleibt der Deploy-Timer aus
+(0e), hängt der Server auf dem Stand von heute und sagt es niemandem
+(§5.7). Die letzte Zeile der Prüfung ist der Wachposten dagegen.
+
 Dazu **zehn Minuten die Kachel Funk-Empfang** auf dem Dashboard ansehen.
 Steht sie schlechter als vor dem Termin, ist der Verdacht **zuerst beim
 Gateway** (§10ay Schritt 6) — nicht bei den Geräten.
@@ -13508,17 +13558,19 @@ jetzt steht, ob Schritt 2 gelaufen oder entfallen ist, und welcher Faktor
 bei der Verdichtung herauskam. Der nächste Termin liest das.
 
 **Was dieser Termin nicht erledigt:** Port 1883 von außen (braucht
-externe IT, #385), und eine Verdichtungs-Policy, die den Handgriff aus
-Schritt 3 überflüssig macht (eigene Entscheidung, §10bh „Was dieser
-Handgriff nicht löst").
+externe IT, #385). Die Verdichtungs-Policy, die hier als offene
+Entscheidung stand, ist seit dem 01.12.2026 da — **§10bm**.
 
 **Querverweise:** §0.3 (Pflicht-Frage und Merge-Fenster), §10ab
 (Sicherung, Schritt 0.2), §10ay (Gateway-Prüfung nach einem Neustart),
 §10aw Block 2 (Tailscale, Ausgangsbefund vom 10.11.), §10bh
-(Verdichtung), §10l (Dead-Man-Checks), §5.68 (`is-active tailscaled` —
-die Antwort auf eine Unit, die es nicht gibt), §5.78 (`docker compose`
-ohne `-f`), `docs/status/2026-11-16-grosser-durchgang.md` (der Termin,
-an dem die sechs Pakete zurückgehalten wurden).
+(Verdichtung), §10bm (die Policy, die Schritt 3 für die Zukunft
+übernimmt), §10l (Dead-Man-Checks), §5.68 (`is-active tailscaled` — die
+Antwort auf eine Unit, die es nicht gibt), §5.78 (`docker compose` ohne
+`-f`), `docs/status/2026-11-16-grosser-durchgang.md` (der Termin, an dem
+die sechs Pakete zurückgehalten wurden),
+`docs/status/2026-12-01-wartungsfenster.md` (der Termin, an dem diese
+Liste abgearbeitet wurde — samt dem Fehler in 0e).
 
 ## 10bj. Datenrate hausweit begrenzen (`max_dr = 2`) — Rollout und Kontrolle
 
@@ -14022,3 +14074,96 @@ Neustart-Schleife: der Notgriff, wenn Schritt 4.1 fehlschlägt), §5.76
 §5.89 (kein Zeilenfenster auf Konfigdateien),
 `infra/chirpstack/tests/test_sendeleistung_reserve.py` (die Zusicherungen
 im echten Abbild), `docs/status/2026-11-30-sendeleistung-reserve.md`.
+
+
+## 10bm. `event_log` dauerhaft verdichten (die Policy aus Migration `0043`)
+
+**Was das ist.** Seit dem 01.12.2026 verdichtet TimescaleDB die alten
+Chunks von `event_log` selbst. Migration `0043` setzt die
+Verdichtungs-Eigenschaften der Hypertable und legt einen Auftrag an:
+geprüft wird **täglich**, fällig ist, was **vor mehr als 14 Tagen**
+endete. Das Chunk-Intervall ist sieben Tage — je Woche wird also genau
+ein Chunk fällig, und an sechs von sieben Tagen findet der Auftrag
+nichts.
+
+**Was sie nicht ersetzt.** §10bh bleibt der Weg für den Rückstand, für
+den Rückweg (`--zuruecknehmen`) und für den Fall, dass **jetzt** Platz
+gebraucht wird. Eine Policy arbeitet in der Nacht, nicht auf Zuruf.
+
+**Beim Einspielen wird nichts verdichtet.** `add_compression_policy`
+schreibt eine Zeile in den Auftragskatalog, nicht mehr. Der erste Start
+liegt in der **nächsten Nacht um 03:00 Ortszeit**, gerechnet ab dem
+Zeitpunkt der Migration. `backend/tests/test_event_log_policy.py` hält
+das an einer eigenen Hypertable fest: nach den Anweisungen der Migration
+steht der Auftrag, und kein Chunk ist verdichtet.
+
+**Warum der erste Lauf in der Nacht liegt.** Er ist der einzige, der mehr
+als einen Chunk anfassen kann — nämlich wenn beim Einspielen noch ein
+Rückstand offen ist. Am 01.12.2026 war genau das der Fall: der Lauf von
+Hand brach bei Chunk `_hyper_2_218` ab (§10bi, 0e).
+
+### Prüfung nach dem Deploy
+
+**SSH (Server, root):**
+
+```bash
+docker exec deploy-db-1 psql -U heizung -d heizung -c "SELECT job_id, scheduled, schedule_interval, config->>'compress_after' AS nach, next_start AT TIME ZONE 'Europe/Vienna' AS naechster_lauf FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression';"
+```
+
+*ERWARTET:* **eine** Zeile, `scheduled = t`, `1 day`, `14 days`, nächster
+Lauf heute oder morgen um 03:00.
+
+### Am Tag darauf: hat er gelaufen, und hat es gewirkt?
+
+```bash
+docker exec deploy-db-1 psql -U heizung -d heizung -c "SELECT job_id, last_run_status, last_run_duration, total_runs, total_failures FROM timescaledb_information.job_stats WHERE job_id = (SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression');"
+docker exec deploy-api-1 python -m heizung.scripts.event_log_verdichten
+df -h / | tail -1
+```
+
+*ERWARTET:* `last_run_status = Success`, `total_failures = 0`, und der
+Trockenlauf sagt „Nichts zu tun" — oder nennt den Rest, den der Auftrag
+noch vor sich hat.
+
+**Die Wirkung ist der Platz, nicht der Status** (§5.76). Bleibt `df` über
+Wochen gleich, während `event_log` wächst, hat der Auftrag nichts
+getan — ganz gleich, was im Katalog steht.
+
+### Anhalten, ohne ihn zu löschen
+
+Für ein Wartungsfenster oder einen Rückweg:
+
+```bash
+docker exec deploy-db-1 psql -U heizung -d heizung -c "SELECT alter_job((SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression'), scheduled => false);"
+```
+
+Wieder an mit `scheduled => true`. **Ein angehaltener Auftrag meldet sich
+nicht** — dieselbe Falle wie der Deploy-Timer in §10bi 0e, und dieselbe
+Gegenprobe: der Platz.
+
+### Ganz weg
+
+```bash
+docker exec deploy-db-1 psql -U heizung -d heizung -c "SELECT remove_compression_policy('event_log', if_exists => true);"
+```
+
+Das ist auch, was der `downgrade` der Migration tut. Er **schaltet die
+Verdichtung nicht ab**: das verlangte, vorher jeden verdichteten Chunk
+auszupacken — zehn Gigabyte, die wieder Platz brauchen, und damit ein
+Wartungsfenster. Ein `downgrade` darf keines brauchen. Die verdichteten
+Chunks bleiben lesbar; auspacken von Hand steht in §10bh.
+
+**Eine Warnung für spätere Änderungen.** `ALTER TABLE … SET
+(timescaledb.compress_segmentby = …)` nimmt auch **andere** Werte an,
+wenn schon verdichtete Chunks liegen — ohne Fehler und ohne Warnung
+(gemessen am 01.12.2026, TimescaleDB 2.26.3). Danach hat die Tabelle zwei
+Formen, je nachdem wer zuletzt geschrieben hat. Die Werte stehen deshalb
+an zwei Stellen — Migration `0043` und `scripts/event_log_verdichten` —
+und ein Test hält sie gegeneinander.
+
+**Querverweise:** §10bh (der Handgriff von Hand, Sicherung und Rückweg),
+§10bi (das Fenster, in dem der Rückstand abgearbeitet wurde, und der
+Fehler in 0e), §10l (Dead-Man-Checks), §5.76 (Wirkung statt Mechanik —
+warum der Platz zählt und nicht der Status), §5.7 (ein stiller Ausfall,
+der wochenlang schweigt), §5.94 (die Zahl, die niemand geprüft hat),
+`docs/status/2026-12-01-wartungsfenster.md`.
