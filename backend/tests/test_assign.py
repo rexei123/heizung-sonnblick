@@ -42,6 +42,7 @@ from heizung.scripts.pairing.assign import (
     run_assign,
 )
 from heizung.scripts.pairing.csv_row import PairingCsvRow
+from tests.conftest import purge_devices_by_eui
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 SKIP_REASON = "DATABASE_URL nicht gesetzt - DB-Tests brauchen Test-DB"
@@ -79,10 +80,26 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
             yield s
         finally:
             await s.rollback()
+            # Der Rollback raeumt nur auf, was diese Session offen hat.
+            # Was ein Skript oder ein Endpunkt unterwegs committet hat,
+            # steht danach noch da — deshalb nach Muster loeschen
+            # (Paragraph 5.39).
+            await purge_devices_by_eui(s, f"{DEV_PRAEFIX}%")
+            await s.commit()
+
+
+#: Stabiles DevEUI-Praefix dieser Datei (01.12.2026). Vorher baute sie
+#: die ganze DevEUI aus einem ``uuid4``; damit gab es kein Muster, auf
+#: das ein Aufraeumen passen konnte, und ihre Geraete blieben nach jedem
+#: Gesamtlauf liegen (Paragraph 5.39, Statuseintrag vom 27.11.2026).
+#:
+#: Acht Zeichen Praefix plus acht Zeichen Zufall sind genau die 16 von
+#: ``device.dev_eui`` (VARCHAR(16), Paragraph 5.18).
+DEV_PRAEFIX = "a5519000"
 
 
 def _eui() -> str:
-    return uuid.uuid4().hex[:16]
+    return f"{DEV_PRAEFIX}{uuid.uuid4().hex[:8]}"
 
 
 def _short() -> str:

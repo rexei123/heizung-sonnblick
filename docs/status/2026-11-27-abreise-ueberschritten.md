@@ -1,5 +1,12 @@
 # Abreise überschritten — ein Hinweis, der von selbst verschwindet (27.11.2026)
 
+> **Nachtrag vom 01.12.2026: der Hinweis ist wieder entfernt** — auf
+> Entscheidung des Betreibers, samt Endpunkt-Feld, Tests und Handbuch.
+> Was unten steht, beschreibt den Stand vom 27.11. bis zum 01.12.2026
+> und ist Geschichte, keine Beschreibung der heutigen Oberfläche
+> (§5.77). Begründung und Umfang:
+> `docs/status/2026-12-01-abreise-hinweis-entfernt.md`.
+
 ## Der Fall stand schon im Handbuch, nur zu spät
 
 Der Artikel „Abreise verschiebt sich" sagt es seit dem 25.10.2026:

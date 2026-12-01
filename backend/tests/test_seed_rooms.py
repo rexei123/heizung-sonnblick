@@ -37,6 +37,7 @@ from heizung.models.room import Room
 from heizung.models.room_type import RoomType
 from heizung.scripts import seed_rooms
 from heizung.scripts.seed_rooms import _read_csv_text, parse_and_validate
+from tests.conftest import purge_devices_by_eui
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 DATABASE_URL_PRESENT = bool(DATABASE_URL)
@@ -142,6 +143,16 @@ async def _migrate_db() -> None:
     await asyncio.to_thread(command.upgrade, cfg, "head")
 
 
+#: Stabiles DevEUI-Praefix dieser Datei (01.12.2026). Vorher baute sie
+#: die ganze DevEUI aus einem ``uuid4``; damit gab es kein Muster, auf
+#: das ein Aufraeumen passen konnte, und ihre Geraete blieben nach jedem
+#: Gesamtlauf liegen (Paragraph 5.39, Statuseintrag vom 27.11.2026).
+#:
+#: Acht Zeichen Praefix plus acht Zeichen Zufall sind genau die 16 von
+#: ``device.dev_eui`` (VARCHAR(16), Paragraph 5.18).
+DEV_PRAEFIX = "5eed0000"
+
+
 @pytest_asyncio.fixture
 async def engine() -> AsyncIterator[AsyncEngine]:
     if not DATABASE_URL_PRESENT:
@@ -161,6 +172,12 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
             yield s
         finally:
             await s.rollback()
+            # Der Rollback raeumt nur auf, was diese Session offen hat.
+            # Was ein Skript oder ein Endpunkt unterwegs committet hat,
+            # steht danach noch da — deshalb nach Muster loeschen
+            # (Paragraph 5.39).
+            await purge_devices_by_eui(s, f"{DEV_PRAEFIX}%")
+            await s.commit()
 
 
 @pytest.fixture
@@ -285,7 +302,7 @@ async def test_import_aborts_when_device_attached(
     session = patched_session_local
     room, zone = await _seed_one_fictional_room(session)
     device = Device(
-        dev_eui=uuid.uuid4().hex[:16],
+        dev_eui=f"{DEV_PRAEFIX}{uuid.uuid4().hex[:8]}",
         kind=DeviceKind.THERMOSTAT,
         vendor=DeviceVendor.MCLIMATE,
         model="vicki",
