@@ -1,0 +1,28 @@
+# Port 1883 nur fuer die Hotel-IP -- die EINE Stelle, an der die IP steht.
+#
+# Auf dem Server liegt diese Datei als /etc/default/mqtt-firewall und wird
+# von infra/deploy/mqtt-firewall.sh und der systemd-Unit gelesen. Sie steht
+# bewusst NICHT im Repo mit dem echten Wert: das Repo ist oeffentlich, und
+# die oeffentliche IP des Hotelnetzes gehoert nicht hinein.
+#
+# Den echten Wert ablesen (die IP, mit der sich das Gateway anmeldet):
+#
+#   docker logs deploy-mosquitto-1 2>&1 | grep "u'gateway-ug65'" | tail -3
+#
+# Die Zeile sieht so aus -- die IP steht vor dem Doppelpunkt:
+#
+#   New client connected from 203.0.113.1:21331 as auto-0FC0... (p4, c1, k30, u'gateway-ug65')
+#
+# Aendert sich die IP des Hotels, ist das die einzige Zeile, die sich
+# aendert; danach einmal `mqtt-firewall.sh anwenden`. Einzelheiten und der
+# Rueckweg: RUNBOOK Paragraph 10bn.
+
+# Die oeffentliche IPv4 des Hotelnetzes. Hier steht ein
+# Dokumentations-Platzhalter (RFC 5737) -- auf dem Server der echte Wert.
+HOTEL_IP=203.0.113.1
+
+# Das Interface, auf dem der Verkehr von aussen ankommt. Leer lassen: das
+# Skript nimmt dann das Interface der Standardroute (auf dieser Maschine
+# `eth0`, belegt am 07.11.2026 -- die Regel von damals trug `-i eth0` und
+# hat gewirkt). Nur setzen, wenn die Maschine mehrere Wege nach aussen hat.
+WAN_IF=

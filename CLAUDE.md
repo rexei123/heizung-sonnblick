@@ -473,11 +473,20 @@ heizung-main ohne Live-Schaden, kostete aber 25 Min Aufräum-Zeit
 - **Container-Stack:** api, web, db (timescaledb), redis, caddy, mosquitto, chirpstack, chirpstack-postgres, chirpstack-gateway-bridge, celery_worker, celery_beat (plus Init-Sidecars `chirpstack-init`, `chirpstack-gateway-bridge-init`) — Compose-File: `infra/deploy/docker-compose.prod.yml` (zwingend `-f`)
 - **Deploy:** GHCR Pull über systemd-Timer (5 Min), KEIN Push-Deploy
 - **DNS:** Hetzner Online (konsoleH), NS `ns1.your-server.de`/`ns.second-ns.com`/`ns3.second-ns.de` — NICHT Hetzner Cloud DNS
-- **UFW:** aktiv, Port 22/80/443 offen, dazu **1883** (MQTT, der Datenweg des
-  UG65 — siehe `docs/status/2026-11-07-vorfall-1883-sperre.md`, Sperren
-  schaltet die Anlage ab). **Die Regel für `tailscale0` ist am
-  01.12.2026 gelöscht**, zusammen mit dem Snap: offen sind damit genau
-  diese vier Ports, und ein zweiter Netzweg existiert nicht mehr.
+- **UFW:** aktiv, Port 22/80/443 offen. **Die Regel für `tailscale0` ist
+  am 01.12.2026 gelöscht**, zusammen mit dem Snap: ein zweiter Netzweg
+  existiert nicht mehr.
+
+  **Port 1883 entscheidet ufw nicht** (Korrektur vom 01.12.2026). Hier
+  stand er in derselben Aufzählung, als wäre die ufw-Zeile der Datenweg
+  des UG65. Er ist ein **veröffentlichter Container-Port**: Verkehr von
+  außen läuft über `nat/PREROUTING` und **FORWARD**, also durch
+  `DOCKER-USER`, nicht durch INPUT, wo die ufw-Regeln hängen. Belegt am
+  07.11.2026 — eine Regel in `DOCKER-USER` hat die Anlage 31 Minuten
+  stillgelegt, während ufw unverändert „ALLOW IN Anywhere" sagte
+  (`docs/status/2026-11-07-vorfall-1883-sperre.md`). Wer auf 1883 darf,
+  sagt **RUNBOOK §10bn** (`mqtt-firewall.sh zeigen`); dass eine Sperre
+  dort die Anlage abschaltet, gilt unverändert.
 - **SSH-Härtung** (gemessen 07.11.2026, `sshd -T`): `PasswordAuthentication
   no`, `KbdInteractiveAuthentication no`, `PermitRootLogin without-password`
   (also nur Schlüssel), `PermitEmptyPasswords no`, `MaxAuthTries 6`.

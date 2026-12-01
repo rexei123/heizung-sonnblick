@@ -1,0 +1,38 @@
+[Unit]
+Description=Heizung Sonnblick: Port 1883 nur fuer die Hotel-IP (DOCKER-USER)
+Documentation=https://github.com/rexei123/heizung-sonnblick/blob/develop/docs/RUNBOOK.md
+
+# Die drei Zeilen sind die ganze Begruendung fuer systemd statt
+# /etc/ufw/after.rules (RUNBOOK Paragraph 10bn):
+#
+#   After     -- die Kette DOCKER-USER legt der Docker-Daemon an. Vorher
+#                gibt es nichts, wo die Regel hin koennte.
+#   Requires  -- ohne Docker hat die Regel keinen Gegenstand; faellt
+#                Docker aus, soll diese Unit nicht gruen daneben stehen.
+#   PartOf    -- `systemctl restart docker` nimmt diese Unit mit. Das ist
+#                der Fall, der after.rules nicht abdeckt: ein
+#                Docker-Update (Paragraph 10bi Schritt 2) startet den
+#                Daemon neu, und danach muessen die Regeln wieder stehen.
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+# Damit `systemctl status` den Zustand "aktiv" behaelt und `stop` den
+# Rueckweg ausloest. Ohne dies waere die Unit nach dem Lauf "inactive",
+# und ein `stop` wuerde nichts tun.
+RemainAfterExit=yes
+ExecStart=/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh anwenden
+# Der zweite Rueckweg, und der haltbare: `systemctl stop
+# heizung-mqtt-firewall` nimmt die Regeln weg UND laesst sie weg, bis
+# jemand die Unit wieder startet. Der Rueckweg im Skript
+# (`mqtt-firewall.sh zuruecknehmen`) wirkt sofort, wird aber beim
+# naechsten Docker-Neustart ueberholt -- siehe Paragraph 10bn.
+ExecStop=/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh zuruecknehmen
+
+[Install]
+# multi-user.target: beim Hochfahren.
+# docker.service: bei jedem Start des Daemons -- `PartOf` allein
+# propagiert nur stop und restart, nicht start.
+WantedBy=multi-user.target docker.service

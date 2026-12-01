@@ -73,6 +73,18 @@ services:
       - mosquitto_log:/mosquitto/log
     # Sprint 6 Pairing: Port 1883 oeffentlich, damit UG65 (ChirpStack-v4-Modus)
     # direkt MQTT publishen kann. Auth via passwd+ACL aktiv (Sprint 6.6.4).
+    #
+    # **Der Kommentar oben ist richtig und bleibt** -- er war am 07.11.2026
+    # der Kronzeuge: wer ihn fuer ueberholt hielt und den Port zumachte,
+    # hat die Anlage 31 Minuten stillgelegt
+    # (docs/status/2026-11-07-vorfall-1883-sperre.md).
+    #
+    # "Oeffentlich" heisst seit dem 01.12.2026 trotzdem nicht "fuer jeden":
+    # von aussen begrenzt eine Regel in der Kette DOCKER-USER den Zugang
+    # auf die IP des Hotelnetzes (RUNBOOK Paragraph 10bn,
+    # infra/deploy/mqtt-firewall.sh). Die Veroeffentlichung hier bleibt
+    # unveraendert -- sie ist der Weg, die Begrenzung ist die Firewall.
+    # Wer die Zeile unten anfasst, liest zuerst Paragraph 5.0a.
     ports:
       - "1883:1883"
     expose:
