@@ -54,30 +54,6 @@ const dashboardKpiSchema = z.object({
   platte_prozent: z.number(),
   platte_frei_gb: z.number(),
   platte_warnt: z.boolean(),
-  /**
-   * Zimmer, deren Abreise in den letzten 24 Stunden verstrichen ist und
-   * für die keine neue Belegung läuft (27.11.2026).
-   *
-   * **Leere Liste ist der Normalfall** — abends hat niemand mehr eine
-   * verstrichene Abreise offen. Der Hinweis erscheint dann gar nicht.
-   *
-   * `zeichen` ist eine Spur, kein Urteil: `keines` heißt „wir haben
-   * nichts gesehen", nicht „das Zimmer ist leer".
-   *
-   * `.default([])`, damit ein Server, der das Feld noch nicht kennt, die
-   * ganze Seite nicht leer lässt — die Kacheln hängen an derselben
-   * Antwort.
-   */
-  abreise_zimmer: z
-    .array(
-      z.object({
-        room_id: z.number(),
-        zimmer: z.string(),
-        stunden_her: z.number(),
-        zeichen: z.enum(["drehrad", "uebersteuerung", "keines"]),
-      }),
-    )
-    .default([]),
 });
 
 export const dashboardApi = {

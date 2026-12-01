@@ -7,6 +7,14 @@ waere eine Zusicherung ueber meine Vorstellung des Katalogs, nicht ueber
 den Katalog — und genau dort lagen die beiden Fehlbefunde, die
 Paragraph 5.68 meint.
 
+**Die Groesse ist seit dem 01.12.2026 eine Zusicherung.** Vorher
+pruefte jeder Test dieser Datei Anzahl und Kennzeichen — also das, was
+das Werkzeug **entscheidet** — und keiner die Bytes, also das, was es
+**ausgibt**. Die Abfrage war falsch, in jeder Zeile stand ``0.0 MB``,
+und die Suite war gruen. Ein Wert, auf den sich im Code niemand
+verlaesst, wird nicht geprueft; der Betreiber liest ihn aber, um zu
+entscheiden, ob der Handgriff etwas gebracht hat.
+
 **Der echte Lauf wird im Test zurueckgenommen.** Er faellt in dieselbe
 Datenbank, in der 2300 andere Tests arbeiten; ein verdichtetes
 ``event_log`` und eine stehengebliebene ``compress``-Eigenschaft waeren
@@ -29,7 +37,12 @@ import pytest
 import pytest_asyncio
 from alembic.config import Config
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from alembic import command
 from heizung.models.enums import CommandReason, EventLogLayer
@@ -55,6 +68,49 @@ async def _migrate_db() -> None:
     cfg.set_main_option("script_location", str(backend_root / "alembic"))
     cfg.set_main_option("sqlalchemy.url", DATABASE_URL)
     await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+@pytest_asyncio.fixture(scope="module", autouse=True)
+async def _policy_angehalten(_migrate_db: None) -> AsyncIterator[None]:
+    """Haelt den Verdichtungs-Auftrag aus Migration ``0043`` fuer diese Datei an.
+
+    Der Auftrag beginnt laut Migration in der naechsten Nacht um 03:00
+    Ortszeit und laeuft dann taeglich. Faellt ein Testlauf genau in diese
+    Minute, verdichtet er im Hintergrund die Chunks, die der
+    Trockenlauf-Test gerade zaehlt — ein roter Test, der von der Uhr
+    abhaengt und nicht vom Code. Dieselbe Wurzel wie Paragraph 5.59:
+    zwei Zeitquellen in einer Zusicherung, hier die zweite im Scheduler
+    der Datenbank.
+
+    Im ``finally`` geht er wieder an. Bricht ein Lauf vorher ab, bleibt
+    er in der **Test**-Datenbank angehalten; ``test_event_log_policy``
+    sagt in seiner Fehlermeldung, wie man ihn weckt.
+    """
+    if not DATABASE_URL:
+        yield
+        return
+    engine = create_async_engine(DATABASE_URL)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as session:
+        auftrag = await session.scalar(
+            text(
+                "SELECT job_id FROM timescaledb_information.jobs "
+                "WHERE proc_name = 'policy_compression' AND hypertable_name = 'event_log'"
+            )
+        )
+        if auftrag is not None:
+            await session.execute(text("SELECT alter_job(:j, scheduled => false)"), {"j": auftrag})
+            await session.commit()
+    try:
+        yield
+    finally:
+        if auftrag is not None:
+            async with maker() as session:
+                await session.execute(
+                    text("SELECT alter_job(:j, scheduled => true)"), {"j": auftrag}
+                )
+                await session.commit()
+        await engine.dispose()
 
 
 @pytest_asyncio.fixture
@@ -311,3 +367,90 @@ async def test_der_rueckweg_packt_wieder_aus(alte_zeilen: int, setup_engine: Asy
             text("SELECT count(*) FROM event_log WHERE room_id = :r"), {"r": alte_zeilen}
         )
         assert nachher == 50
+
+
+# ---------------------------------------------------------------------------
+# Die Groesse — die Zahl, die der Betreiber liest (01.12.2026).
+# ---------------------------------------------------------------------------
+
+
+async def _eigener_chunk(session: AsyncSession, room_id: int) -> str:
+    """Der Chunk, in dem die Zeilen dieses Zimmers liegen.
+
+    ``tableoid`` nennt die Relation, aus der eine Zeile kam — bei einer
+    Hypertable also den Chunk. Das ist genauer als „irgendein Chunk
+    jenseits der Grenze": in derselben Datenbank arbeiten andere Tests,
+    und ein leerer Chunk aus einem fremden Aufraeumen darf diese
+    Zusicherung nicht tragen (Paragraph 5.39).
+    """
+    name = await session.scalar(
+        text("SELECT DISTINCT tableoid::regclass::text FROM event_log WHERE room_id = :r"),
+        {"r": room_id},
+    )
+    assert name, "keine Zeile des Fixtures gefunden"
+    return str(name)
+
+
+async def test_die_chunk_groesse_steht_nicht_auf_null(
+    alte_zeilen: int, setup_engine: AsyncEngine
+) -> None:
+    """Der Chunk mit 50 Zeilen belegt Platz, und das Werkzeug muss ihn nennen.
+
+    Bis zum 01.12.2026 stand hier ``0.0 MB``: ``chunks_detailed_size``
+    wurde mit einem **Chunk** aufgerufen und nimmt eine **Hypertable**.
+    Sie gibt dann keine Zeile zurueck und keinen Fehler — die Summe
+    daneben wurde ``NULL``, das ``coalesce`` machte eine Null daraus.
+    Verdichtet wurde trotzdem richtig; falsch war nur die Zahl, an der
+    man es ablesen soll.
+    """
+    maker = async_sessionmaker(setup_engine, expire_on_commit=False)
+    async with maker() as session:
+        eigener = await _eigener_chunk(session, alte_zeilen)
+        chunks = await werkzeug.lies_chunks(session, aelter_als_tage=14)
+
+    passend = [c for c in chunks if c.name == eigener]
+    assert passend, f"{eigener} fehlt in lies_chunks — Fixture oder Grenze passt nicht"
+    assert passend[0].bytes_gesamt > 0, (
+        "Chunk-Groesse 0: chunks_detailed_size wurde wieder mit einem Chunk "
+        "statt mit der Hypertable aufgerufen"
+    )
+    assert passend[0].schema == "_timescaledb_internal"
+    assert passend[0].chunk.startswith("_hyper_")
+
+
+async def test_die_groesse_nach_dem_lauf_kommt_aus_dem_internen_chunk(
+    alte_zeilen: int, setup_engine: AsyncEngine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nach der Verdichtung liegt der Platz im internen Chunk — und wird gezaehlt.
+
+    ``pg_total_relation_size`` auf den **sichtbaren** Chunk waere der
+    kuerzere Weg und der falsche: an diesem Fixture gemessen (50 Zeilen,
+    01.12.2026) stehen danach 24 kB im sichtbaren Chunk gegen 90 kB in
+    ``chunks_detailed_size`` — ein Gewinn von 99 Prozent, den es nicht
+    gibt. Die Zusicherung haelt genau diese zwei Zahlen gegeneinander;
+    ein ``> 0`` allein wuerde den kurzen Weg durchlassen.
+    """
+    maker = async_sessionmaker(setup_engine, expire_on_commit=False)
+    async with maker() as session:
+        eigener = await _eigener_chunk(session, alte_zeilen)
+        assert await werkzeug._ausfuehren(session, tage=14) == 0
+
+    async with maker() as session:
+        chunks = await werkzeug.lies_chunks(session, aelter_als_tage=14)
+        nachher = [c for c in chunks if c.name == eigener]
+        assert nachher and nachher[0].verdichtet, f"{eigener} ist nicht verdichtet"
+        sichtbar = await session.scalar(
+            text("SELECT pg_total_relation_size(cast(:c AS regclass))"), {"c": eigener}
+        )
+        # ``_ausfuehren`` druckt die Zahl aus ``_groesse``; sie muss
+        # dieselbe Quelle haben wie die Liste, sonst stimmt die Ausgabe
+        # nicht mit dem Trockenlauf danach zusammen.
+        aus_groesse = await werkzeug._groesse(session, nachher[0])
+
+    assert nachher[0].bytes_gesamt > 0, "nach der Verdichtung null Bytes — Abfrage falsch"
+    assert nachher[0].bytes_gesamt > int(sichtbar or 0), (
+        "Die Groesse zaehlt den internen Chunk nicht mit — das ist der "
+        "pg_total_relation_size-Weg, und der zeigt einen Gewinn, den es nicht gibt"
+    )
+    assert aus_groesse == nachher[0].bytes_gesamt
+    assert eigener in capsys.readouterr().out

@@ -61,6 +61,7 @@ from heizung.models.sensor_reading import SensorReading
 from heizung.models.user import User
 from heizung.services.event_log import latest_hard_clamp_setpoint_per_room
 from heizung.services.zone_aggregates import latest_mean_temp_per_zone
+from tests.conftest import purge_devices_by_eui
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 DATABASE_URL_PRESENT = bool(DATABASE_URL)
@@ -94,6 +95,16 @@ async def _migrate_db() -> None:
     cfg.set_main_option("script_location", str(backend_root / "alembic"))
     cfg.set_main_option("sqlalchemy.url", DATABASE_URL or "")
     await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+#: Stabiles DevEUI-Praefix dieser Datei (01.12.2026). Vorher baute sie
+#: die ganze DevEUI aus einem ``uuid4``; damit gab es kein Muster, auf
+#: das ein Aufraeumen passen konnte, und ihre Geraete blieben nach jedem
+#: Gesamtlauf liegen (Paragraph 5.39, Statuseintrag vom 27.11.2026).
+#:
+#: Acht Zeichen Praefix plus acht Zeichen Zufall sind genau die 16 von
+#: ``device.dev_eui`` (VARCHAR(16), Paragraph 5.18).
+DEV_PRAEFIX = "14e00000"
 
 
 @pytest_asyncio.fixture
@@ -184,7 +195,7 @@ async def _mk_device(
     async with sm() as session:
         now = datetime.now(tz=UTC)
         device = Device(
-            dev_eui=uuid.uuid4().hex[:16],
+            dev_eui=f"{DEV_PRAEFIX}{uuid.uuid4().hex[:8]}",
             kind=DeviceKind.THERMOSTAT,
             vendor=DeviceVendor.MCLIMATE,
             model="vicki",
@@ -256,21 +267,14 @@ async def _cleanup(sm: async_sessionmaker[AsyncSession]) -> None:
                 "(SELECT id FROM \"user\" WHERE email LIKE 'e14e-%@test.example.com')"
             )
         )
-        # 14e-Devices haengen ueber heating_zone an unseren Test-Raumen — Filter
-        # ueber den FK statt dev_eui-Prefix, weil dev_eui ein uuid4-Hex ist.
-        await session.execute(
-            text(
-                "DELETE FROM sensor_reading WHERE device_id IN "
-                "(SELECT id FROM device WHERE heating_zone_id IN "
-                "(SELECT id FROM heating_zone WHERE name LIKE 'z-t14e%'))"
-            )
-        )
-        await session.execute(
-            text(
-                "DELETE FROM device WHERE heating_zone_id IN "
-                "(SELECT id FROM heating_zone WHERE name LIKE 'z-t14e%')"
-            )
-        )
+        # **Nach dem Praefix, nicht ueber den Fremdschluessel** (seit dem
+        # 01.12.2026). Hier stand: „Filter ueber den FK statt
+        # dev_eui-Prefix, weil dev_eui ein uuid4-Hex ist" — der Grund ist
+        # mit ``DEV_PRAEFIX`` weg, und der FK-Weg hatte eine Luecke: ein
+        # Geraet **ohne** Zone (Lager) haengt an keinem Raum und blieb
+        # liegen. Genau diese Sorte stand in der Messung vom 01.12.2026
+        # (vier von fuenf Resten ohne Heizzone).
+        await purge_devices_by_eui(session, f"{DEV_PRAEFIX}%")
         await session.execute(
             text(
                 "DELETE FROM event_log WHERE room_id IN "
