@@ -94,6 +94,11 @@ class ChirpStackUplink(BaseModel):
     """Subset des ChirpStack-v4-Application-Event-Up-Schemas."""
 
     deviceInfo: _DeviceInfo  # noqa: N815
+    #: Die Datenrate des Uplinks. ``uint32 dr = 6;`` in
+    #: ``integration.proto`` (ChirpStack v4), Kommentar dort:
+    #: „Data-rate". Fehlt im JSON, wenn sie **0** ist — siehe
+    #: ``_datenrate``.
+    dr: int | None = None
     fCnt: int = Field(..., ge=0)  # noqa: N815
     fPort: int | None = None  # noqa: N815
     time: datetime | None = None
@@ -266,6 +271,35 @@ def _als_ganze_zahl(wert: Any) -> int | None:
     return None
 
 
+def _datenrate(uplink: ChirpStackUplink) -> int | None:
+    """Die Datenrate des Uplinks — und die 0 ist der ganze Punkt.
+
+    Sie steht im **Ereignis**, nicht in der Nutzlast: ChirpStack v4
+    fuehrt sie in ``integration.proto`` als ``uint32 dr = 6;`` mit dem
+    Kommentar „Data-rate". Der Codec sieht sie nie.
+
+    **``dr = 0`` steht nicht im JSON.** ``chirpstack.toml`` setzt
+    ``[integration.mqtt] json = true``, ChirpStack serialisiert dann
+    ueber protojson, und protojson laesst Felder mit **Default-Wert**
+    weg. Das ist dieselbe Luecke, die bei ``snr`` seit Sprint 20e
+    belegt ist (``_snr_db``) — nur ist sie hier **wahrscheinlicher**:
+    DR0 ist die Datenrate, die ein weit entferntes Geraet nach der
+    Freigabe der Sendeleistung vom 30.11.2026 bekommt, und sie ist
+    nicht die Ausnahme, sondern der Zweck.
+
+    Deshalb dieselbe Entscheidung wie dort: ist der ``rxInfo``-Block da
+    und das Feld weg, war der Wert **0**. Fehlt ``rxInfo``, ist es kein
+    Funk-Ereignis, und dann gibt es keine Datenrate — ``None``.
+
+    Eine ``0`` statt ``None`` zu schreiben, wo nichts gemessen wurde,
+    waere eine erfundene Messung mit einer Bedeutung („langsam und
+    weitreichend"), die niemand gemessen hat (Paragraph 5.68).
+    """
+    if uplink.dr is not None:
+        return uplink.dr
+    return 0 if uplink.rxInfo else None
+
+
 def _snr_db(rx: _RxInfo | None) -> Decimal | None:
     """SNR aus den Empfangsdaten — mit der 0-dB-Luecke von protojson.
 
@@ -350,6 +384,10 @@ def _map_to_reading(uplink: ChirpStackUplink, device_id: int) -> dict[str, Any]:
         # Rueckfallpfad, ohne Konsumenten — siehe Docstring von
         # ``_battery_pct_from_volts``.
         "battery_percent": _battery_pct_from_volts(obj.get("battery_voltage")),
+        # Die Datenrate kommt aus dem Ereignis und hat dieselbe
+        # 0-Luecke wie ``snr`` — Begruendung im Docstring von
+        # ``_datenrate``.
+        "dr": _datenrate(uplink),
         "rssi_dbm": rx.rssi if rx else None,
         # Sprint 20e-Nachtrag: ``0`` statt NULL, wenn ``rxInfo`` da ist und
         # ``snr`` fehlt — protojson laesst den Default-Wert weg. Beleg und
@@ -527,6 +565,7 @@ async def _persist_uplink(uplink: ChirpStackUplink) -> None:
                 fcnt=uplink.fCnt,
                 rssi_dbm=rx_relais.rssi if rx_relais else None,
                 snr_db=_snr_db(rx_relais),
+                dr=_datenrate(uplink),
             )
             await session.execute(
                 update(Device)

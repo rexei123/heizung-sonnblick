@@ -14028,7 +14028,25 @@ docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet --geraet 091 --
 
 *Erwartet:* RSSI-Median rund 10 bis 15 dB über dem Wert vom 29./30.11.
 
-### 5. Was dieser Handgriff nicht erledigt
+**4.6 Die Datenrate selbst — seit dem 01.12.2026 in derselben Tabelle**
+(Migration `0044`, Spalte `DR letzt/min/max`). Derselbe Befehl, ein
+Fenster, das nach dem Einbau beginnt:
+
+```bash
+docker exec deploy-api-1 python -m heizung.scripts.funkqualitaet --seit "2026-12-01 10:00"
+```
+
+*Erwartet:* die Geräte stehen auf **DR2**, die entfernten eventuell
+darunter. Ein Strich heißt „diese Zeilen sind älter als der Einbau", nicht
+DR0.
+
+**Warum das vorher nicht nachsehbar war und warum es zählt:** Schritt 5
+unten sagt, die Datenrate bleibe bei DR2 — das war eine **Absicht**, die
+niemand prüfen konnte. `max_dr = 2` begrenzt sie nach **oben**; nach unten
+ist sie frei, und ein Gerät auf DR0 sendet für dieselbe Nutzlast rund
+dreimal so lange. Das ist Luftzeit, Batterie und Kollisionsrisiko. Wer
+nach einem Eingriff an der Reserve nur den Verlust ansieht, sieht die
+Hälfte.
 
 **Die Datenrate.** Sie bleibt bei DR2, und das ist die Absicht: über die
 Datenrate entscheidet `max_dr`, über die Leistung die Reserve. Mit 30

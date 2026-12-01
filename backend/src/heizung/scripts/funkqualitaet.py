@@ -47,11 +47,26 @@ keinen ``--ausfuehren``-Schalter.
 Was es NICHT liefert
 --------------------
 
-**Die Datenrate speichern wir nicht.** Sie steht nur in ChirpStacks
-Geraete-Sitzung, und der Weg dorthin liest ein internes, undokumentiertes
-Feld — das war als #423 entworfen und ist bewusst geparkt. Wer sie
-braucht: **ChirpStack → Device → der Metrik-Reiter** fuehrt die
-Verteilung der Datenraten je Stunde (RUNBOOK Paragraph 10au).
+**Die Datenrate steht seit dem 01.12.2026 in der Tabelle** (Spalte
+``DR``, Migration 0044). Hier stand bis dahin das Gegenteil: „sie steht
+nur in ChirpStacks Geraete-Sitzung, und der Weg dorthin liest ein
+internes, undokumentiertes Feld". Das war falsch —
+``integration.proto`` von ChirpStack v4 fuehrt sie als ``uint32 dr = 6;``
+im **Uplink-Ereignis**, Kommentar dort „Data-rate". Der Weg war die ganze
+Zeit dokumentiert und lag in dem Ereignis, das der Subscriber ohnehin
+liest (Paragraph 5.77).
+
+**Der Vermerk hatte zwei Werte verwechselt.** „Nur in der
+Geraete-Sitzung, ueber ein internes Feld" gilt fuer die
+**Sendeleistungsstufe** (``tx_power_index``) — das ist #423, und das ist
+weiter richtig: im Uplink-Ereignis steht sie nicht, ``tx_info`` traegt
+Frequenz und Modulation des Geraets, nicht seine Stufe. Die Datenrate
+stand daneben und ist mitgeparkt worden.
+
+**Zeilen von vor dem Einbau tragen einen Strich**, keine Null: DR0 ist
+ein gueltiger Wert und heisst „langsam und weitreichend". Die Verteilung
+je Stunde ueber Monate fuehrt weiterhin **ChirpStack → Device →
+Metriken** (RUNBOOK Paragraph 10au).
 
 **RSSI und SNR gibt es seit dem 16.11.2026 fuer beide Gerätearten.** Die
 Empfangsdaten stehen in ``sensor_reading`` und, seit Migration 0041, in
@@ -101,13 +116,31 @@ ZONE = "Europe/Vienna"
 
 
 @dataclass(frozen=True, slots=True)
-class Zeile:
-    geraet: Device
-    verlust: paketverlust.Paketverlust
+class Empfang:
+    """Was die Zeitreihe eines Geraets ueber den Funk sagt.
+
+    Eine Klasse und kein Tupel, seit die Datenrate dazugekommen ist:
+    sieben Werte in Klammern sind an der Entnahmestelle nicht mehr
+    unterscheidbar, und ein vertauschtes Paar faellt in keiner Pruefung
+    auf.
+    """
+
     rssi_min: int | None
     rssi_median: int | None
     snr_min: Decimal | None
     snr_median: Decimal | None
+    #: Die Datenrate der **juengsten** Meldung im Fenster — die, mit der
+    #: das Geraet gerade sendet.
+    dr_letzte: int | None
+    dr_min: int | None
+    dr_max: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Zeile:
+    geraet: Device
+    verlust: paketverlust.Paketverlust
+    empfang: Empfang
 
 
 def _ortszeit(wert: datetime | None) -> str:
@@ -166,8 +199,8 @@ def _fenster(
 
 async def _empfangsdaten(
     session: AsyncSession, device_id: int, ab: datetime, bis: datetime, *, art: DeviceKind
-) -> tuple[int | None, int | None, Decimal | None, Decimal | None]:
-    """RSSI und SNR, kleinster Wert und Mittelwert der Reihe.
+) -> Empfang:
+    """RSSI, SNR und Datenrate aus der Zeitreihe — in **einer** Abfrage.
 
     Der **Median** und nicht der Durchschnitt: ein einzelner Ausreisser
     nach unten — ein Frame, den ein zweites Gateway schwach mitgehoert
@@ -184,25 +217,39 @@ async def _empfangsdaten(
     Vor dem 16.11.2026 gab dieses Werkzeug fuer Relais ``None`` zurueck,
     weil die Spalten fehlten. Deshalb liefern Relais-Zeilen erst **ab dem
     Einbau** Werte: fuer ein Fenster, das weiter zurueckreicht, stehen dort
-    Striche, und das ist richtig so.
+    Striche, und das ist richtig so. Fuer die **Datenrate** gilt dasselbe
+    ab dem 01.12.2026 (Migration 0044).
+
+    **Kein Median fuer die Datenrate**, sondern der juengste Wert und die
+    Spanne. Ein Median von DR0 und DR2 waere DR1 — eine Datenrate, mit
+    der das Geraet nie gesendet hat. Was die Entscheidung braucht, ist
+    „womit sendet es jetzt" und „wie weit ist es gewandert".
+
+    **Sortiert nach Zeit**, weil „die juengste" sonst die ist, die
+    Postgres zufaellig zuletzt liefert.
     """
     quelle = RelayReading if art == DeviceKind.RELAY else SensorReading
     zeilen = (
         await session.execute(
-            select(quelle.rssi_dbm, quelle.snr_db)
+            select(quelle.rssi_dbm, quelle.snr_db, quelle.dr)
             .where(quelle.device_id == device_id)
             .where(quelle.time >= ab)
             .where(quelle.time < bis)
+            .order_by(quelle.time)
         )
     ).all()
 
-    rssis = [r for r, _ in zeilen if r is not None]
-    snrs = [s for _, s in zeilen if s is not None]
-    return (
-        min(rssis) if rssis else None,
-        int(median(rssis)) if rssis else None,
-        min(snrs) if snrs else None,
-        Decimal(median(snrs)).quantize(Decimal("0.1")) if snrs else None,
+    rssis = [r for r, _, _ in zeilen if r is not None]
+    snrs = [s for _, s, _ in zeilen if s is not None]
+    drs = [d for _, _, d in zeilen if d is not None]
+    return Empfang(
+        rssi_min=min(rssis) if rssis else None,
+        rssi_median=int(median(rssis)) if rssis else None,
+        snr_min=min(snrs) if snrs else None,
+        snr_median=Decimal(median(snrs)).quantize(Decimal("0.1")) if snrs else None,
+        dr_letzte=drs[-1] if drs else None,
+        dr_min=min(drs) if drs else None,
+        dr_max=max(drs) if drs else None,
     )
 
 
@@ -233,10 +280,8 @@ async def _lade(args: argparse.Namespace, *, ab: datetime, bis: datetime) -> int
             )
             # Seit Migration 0041 gilt der Pfad fuer **beide** Gerätearten;
             # vorher stand hier ein Zweig, der Relais auf None setzte.
-            rssi_min, rssi_med, snr_min, snr_med = await _empfangsdaten(
-                session, geraet.id, ab, bis, art=geraet.kind
-            )
-            zeilen.append(Zeile(geraet, verlust, rssi_min, rssi_med, snr_min, snr_med))
+            empfang = await _empfangsdaten(session, geraet.id, ab, bis, art=geraet.kind)
+            zeilen.append(Zeile(geraet, verlust, empfang))
 
     _zeige(zeilen, ab=ab, bis=bis)
     return 0
@@ -259,12 +304,14 @@ def _zeige(zeilen: list[Zeile], *, ab: datetime, bis: datetime) -> None:
         "Neust.",
         "RSSI min/med",
         "SNR min/med",
+        "DR letzt/min/max",
         "erster",
         "letzter",
     ]
     tabelle: list[list[str]] = []
     for z in zeilen:
         v = z.verlust
+        e = z.empfang
         tabelle.append(
             [
                 z.geraet.label or z.geraet.dev_eui,
@@ -274,8 +321,9 @@ def _zeige(zeilen: list[Zeile], *, ab: datetime, bis: datetime) -> None:
                 str(v.verloren),
                 f"{v.anteil} %" if v.anteil is not None else "—",
                 str(v.neustarts),
-                f"{z.rssi_min} / {z.rssi_median}" if z.rssi_min is not None else "—",
-                f"{z.snr_min} / {z.snr_median}" if z.snr_min is not None else "—",
+                f"{e.rssi_min} / {e.rssi_median}" if e.rssi_min is not None else "—",
+                f"{e.snr_min} / {e.snr_median}" if e.snr_min is not None else "—",
+                f"{e.dr_letzte} / {e.dr_min} / {e.dr_max}" if e.dr_letzte is not None else "—",
                 _ortszeit(v.von),
                 _ortszeit(v.bis),
             ]
@@ -287,12 +335,17 @@ def _zeige(zeilen: list[Zeile], *, ab: datetime, bis: datetime) -> None:
     for t in tabelle:
         print("  " + " | ".join(t[i].ljust(breiten[i]) for i in range(len(kopf))))
 
-    relais = [z for z in zeilen if z.geraet.kind == DeviceKind.RELAY]
-    if relais:
-        print(
-            "\n  RSSI, SNR und die Datenrate speichern wir fuer Relais nicht."
-            "\n  Sie stehen in ChirpStack: Device -> Metriken (RUNBOOK Paragraph 10au)."
-        )
+    # Hier stand bis zum 01.12.2026: „RSSI, SNR und die Datenrate
+    # speichern wir fuer Relais nicht." Das war schon seit Migration 0041
+    # (16.11.2026) falsch — die Abfrage oben liest fuer Relais dieselben
+    # Spalten wie fuer Vickis, und die Datenrate kommt mit 0044 dazu. Ein
+    # Vermerk, der eine vorhandene Zahl bestreitet, haelt jemanden davon
+    # ab, sie zu benutzen (Paragraph 5.77).
+    print(
+        "\n  DR ist die Datenrate des Uplinks (EU868 0 bis 5): niedrig heisst"
+        "\n  langsam, weitreichend und robust, hoch heisst schnell und kurz."
+        "\n  Gespeichert seit dem 01.12.2026 — aeltere Zeilen stehen mit „—“."
+    )
     wenig = [z for z in zeilen if z.verlust.anteil is None]
     if wenig:
         print(

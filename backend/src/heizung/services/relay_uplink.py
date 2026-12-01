@@ -63,6 +63,7 @@ def werte_aus_codec(
     fcnt: int | None,
     rssi_dbm: int | None = None,
     snr_db: Decimal | None = None,
+    dr: int | None = None,
 ) -> dict[str, Any]:
     """Projiziert den Codec-Ausgang auf eine ``relay_reading``-Zeile.
 
@@ -70,9 +71,12 @@ def werte_aus_codec(
     traegt (ohne Keepalive-Schwanz), sagt nichts ueber Leistung oder
     Energie, und eine 0 waere dort eine Behauptung.
 
-    **``rssi_dbm`` und ``snr_db`` kommen ausdruecklich nicht aus ``obj``.**
-    Sie stehen im ``rxInfo``-Block des ChirpStack-Ereignisses, nicht in der
-    Nutzlast — der Codec sieht sie nie. Der Aufrufer liest sie mit
+    **``rssi_dbm``, ``snr_db`` und ``dr`` kommen ausdruecklich nicht aus
+    ``obj``.**
+    Die ersten zwei stehen im ``rxInfo``-Block des
+    ChirpStack-Ereignisses, die Datenrate daneben im Ereignis selbst
+    (``uint32 dr = 6;``) — die Nutzlast traegt keine von ihnen, der Codec
+    sieht sie nie. Der Aufrufer liest sie mit
     denselben Helfern, die der Thermostat-Pfad benutzt; die 0-dB-Luecke von
     protojson entscheidet dort **einmal** fuer beide Gerätearten
     (``services/mqtt_subscriber._snr_db``, Paragraph 5.53).
@@ -87,6 +91,10 @@ def werte_aus_codec(
         "time": zeit,
         "device_id": device_id,
         "fcnt": fcnt,
+        # Seit dem 01.12.2026 (Migration 0044). Die 0-Luecke von protojson
+        # entscheidet derselbe Helfer wie fuer ``snr`` — einmal fuer beide
+        # Gerätearten (``mqtt_subscriber._datenrate``, Paragraph 5.53).
+        "dr": dr,
         "relay_on": None if zustand is None else zustand == "ON",
         "timer_remaining_s": obj.get("relayTimerRemaining_s"),
         # Der Taster am Geraet kommt als ``0x5d`` und setzt im Codec
@@ -245,6 +253,7 @@ async def verarbeite_relais_uplink(
     fcnt: int | None,
     rssi_dbm: int | None = None,
     snr_db: Decimal | None = None,
+    dr: int | None = None,
 ) -> dict[str, Any]:
     """Schreibt die Zeitreihe und setzt bei Bedarf die Schutz-Sperre.
 
@@ -257,6 +266,7 @@ async def verarbeite_relais_uplink(
         fcnt=fcnt,
         rssi_dbm=rssi_dbm,
         snr_db=snr_db,
+        dr=dr,
     )
 
     # **Der Schaltzyklus wird hier gezaehlt, vor dem Einfuegen** (Befund

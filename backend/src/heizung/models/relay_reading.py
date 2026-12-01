@@ -125,6 +125,17 @@ class RelayReading(Base):
     # Die Entscheidung „Block da, Feld weg -> genau 0" trifft
     # ``services/mqtt_subscriber._snr_db`` fuer **beide** Gerätearten, nicht
     # dieser Pfad noch einmal (§5.53).
+    #: Die Datenrate des Uplinks (EU868: 0 bis 5 im Betrieb dieser
+    #: Anlage). Sie steht im **Ereignis**, nicht in der Nutzlast —
+    #: ``integration.proto`` von ChirpStack v4 fuehrt sie als
+    #: ``uint32 dr = 6;``. Niedrig heisst langsam, weitreichend und
+    #: robust; hoch heisst schnell, kurz und empfindlich.
+    #:
+    #: ``None`` fuer Zeilen von vor dem 01.12.2026 und fuer Ereignisse
+    #: ohne ``rxInfo``. **Nicht 0**: DR0 ist ein gueltiger Wert
+    #: (Migration 0044).
+    dr: Mapped[int | None] = mapped_column(SmallInteger)
+
     rssi_dbm: Mapped[int | None] = mapped_column(SmallInteger)
     snr_db: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
 
