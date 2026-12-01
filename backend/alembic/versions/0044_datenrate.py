@@ -44,11 +44,12 @@ naechsten Auspacken.
 Zur Kette
 ---------
 
-``down_revision`` zeigt auf ``0042`` und nicht auf ``0043``: beim
-Schreiben war ``0043_event_log_policy`` (PR #450) noch offen. Wer von
-beiden zuletzt gemergt wird, zieht seine Kette nach — **ein Commit, kein
-Rebase**. Sonst stehen zwei Koepfe auf ``0042``, und ``alembic upgrade
-head`` bricht mit „Multiple head revisions are present" ab.
+``down_revision`` zeigt auf ``0043_event_log_policy``. Beim Schreiben
+stand dort ``0042``, weil ``0043`` (PR #450) noch offen war; mit dessen
+Merge am 01.12.2026 ist die Kette nachgezogen — **ein Commit, kein
+Rebase**. Haetten beide auf ``0042`` gezeigt, stuenden zwei Koepfe
+daneben, und ``alembic upgrade head`` waere beim naechsten Deploy mit
+„Multiple head revisions are present" abgebrochen.
 
 Migration additiv: ja — zwei nullbare Spalten, kein Backfill, keine
 Beschraenkung auf Bestandszeilen.
@@ -63,7 +64,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0044_datenrate"
-down_revision: str | None = "0042_tagesplan_fenster"
+down_revision: str | None = "0043_event_log_policy"
 branch_labels: str | None = None
 depends_on: str | None = None
 

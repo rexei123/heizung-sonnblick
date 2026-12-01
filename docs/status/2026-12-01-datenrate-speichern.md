@@ -108,11 +108,13 @@ und der Hinweis im Docstring.
 
 ## Zur Migrationskette
 
-`down_revision` zeigt auf `0042` und nicht auf `0043`: beim Schreiben war
-`0043_event_log_policy` (PR #450) noch offen. **Wer von beiden zuletzt
-gemergt wird, zieht seine Kette nach** — ein Commit, kein Rebase. Sonst
-stehen zwei Köpfe auf `0042`, und `alembic upgrade head` bricht mit
-„Multiple head revisions are present" ab.
+`down_revision` zeigt auf **`0043_event_log_policy`**. Beim Schreiben
+stand dort `0042`, weil `0043` (PR #450) noch offen war; nach dessen
+Merge am 01.12.2026 ist die Kette nachgezogen — ein Commit, kein Rebase.
+Die Reihenfolge der Migrationen ist damit `0042 → 0043 → 0044`, und
+`alembic upgrade head` löst sie eindeutig auf. Hätten beide auf `0042`
+gezeigt, stünden zwei Köpfe daneben und der nächste Deploy wäre mit
+„Multiple head revisions are present" abgebrochen.
 
 ## Offen
 
