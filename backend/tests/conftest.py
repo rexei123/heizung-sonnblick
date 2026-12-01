@@ -154,6 +154,47 @@ def enable_heizung_log_propagation(
     monkeypatch.setattr(sub_logger, "disabled", False)
 
 
+async def purge_devices_by_eui(session: AsyncSession, dev_eui_pattern: str) -> None:
+    """Loescht die Geraete dieses DevEUI-Musters samt ihrer Zeitreihen.
+
+    **Committet nicht** — der Aufrufer besitzt die Transaktion
+    (Paragraph 5.61).
+
+    Das ist der Geraete-Teil von ``purge_test_data_by_prefix``, und er
+    steht seit dem 01.12.2026 fuer sich: sechs Testdateien legen Geraete
+    an, ohne ihre Zimmer mit einem Praefix zu benennen, und brauchen
+    deshalb nur dieses Stueck. Vorher bauten sie die ganze DevEUI aus
+    einem ``uuid4`` und hatten damit **kein Muster**, auf das ein
+    Aufraeumen passen konnte — gemessen am 01.12.2026 in der lokalen
+    Test-Datenbank: fuenf Geraete ohne Etikett, vier davon ohne Heizzone,
+    jedes mit einem anderen Zufallspraefix.
+
+    **Die Kinder zuerst, dann das Geraet.** Auf einen Cascade zu bauen
+    waere eine Annahme ueber das Schema, und genau die hat hier drei
+    Monate lang Reste liegen lassen
+    (``docs/status/2026-11-27-test-hygiene.md``).
+
+    Beispiel-Aufruf aus einem Fixture-Teardown:
+        await purge_devices_by_eui(session, f"{DEV_PRAEFIX}%")
+        await session.commit()
+    """
+    from heizung.models.control_command import ControlCommand
+    from heizung.models.device import Device
+    from heizung.models.relay_reading import RelayReading
+    from heizung.models.sensor_reading import SensorReading
+
+    betroffen = list(
+        (await session.execute(select(Device.id).where(Device.dev_eui.like(dev_eui_pattern))))
+        .scalars()
+        .all()
+    )
+    if not betroffen:
+        return
+    for tabelle in (SensorReading, RelayReading, ControlCommand):
+        await session.execute(sa_delete(tabelle).where(tabelle.device_id.in_(betroffen)))
+    await session.execute(sa_delete(Device).where(Device.id.in_(betroffen)))
+
+
 async def purge_test_data_by_prefix(
     session: AsyncSession,
     prefix: str,
@@ -205,28 +246,14 @@ async def purge_test_data_by_prefix(
     ``test_health_compute.py``):
         await purge_test_data_by_prefix(session, "t12t4", dev_eui_pattern="deadbeef%")
     """
-    from heizung.models.control_command import ControlCommand
-    from heizung.models.device import Device
-    from heizung.models.relay_reading import RelayReading
     from heizung.models.room import Room
     from heizung.models.room_type import RoomType
-    from heizung.models.sensor_reading import SensorReading
 
     if dev_eui_pattern:
-        devices_to_purge = list(
-            (await session.execute(select(Device.id).where(Device.dev_eui.like(dev_eui_pattern))))
-            .scalars()
-            .all()
-        )
-        if devices_to_purge:
-            # Die Kinder zuerst, dann das Geraet. Auf einen Cascade zu
-            # bauen waere eine Annahme ueber das Schema — und genau die
-            # Annahme hat hier drei Monate lang Reste liegen lassen.
-            for tabelle in (SensorReading, RelayReading, ControlCommand):
-                await session.execute(
-                    sa_delete(tabelle).where(tabelle.device_id.in_(devices_to_purge))
-                )
-            await session.execute(sa_delete(Device).where(Device.id.in_(devices_to_purge)))
+        # Seit dem 01.12.2026 **ein** Weg fuer dieselbe Arbeit
+        # (Paragraph 5.53): derselbe Helfer, den die sechs Dateien ohne
+        # Zimmer-Praefix direkt rufen.
+        await purge_devices_by_eui(session, dev_eui_pattern)
     rooms = list(
         (await session.execute(select(Room).where(Room.number.like(f"{prefix}-%")))).scalars().all()
     )

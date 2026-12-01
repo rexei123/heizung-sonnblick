@@ -41,6 +41,7 @@ from heizung.models.occupancy import Occupancy
 from heizung.models.room import Room
 from heizung.models.room_type import RoomType
 from heizung.services import device_adapter
+from tests.conftest import purge_devices_by_eui
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 DATABASE_URL_PRESENT = bool(DATABASE_URL)
@@ -77,11 +78,27 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
             yield s
         finally:
             await s.rollback()
+            # Der Rollback raeumt nur auf, was diese Session offen hat.
+            # Was ein Skript oder ein Endpunkt unterwegs committet hat,
+            # steht danach noch da — deshalb nach Muster loeschen
+            # (Paragraph 5.39).
+            await purge_devices_by_eui(s, f"{DEV_PRAEFIX}%")
+            await s.commit()
+
+
+#: Stabiles DevEUI-Praefix dieser Datei (01.12.2026). Vorher baute sie
+#: die ganze DevEUI aus einem ``uuid4``; damit gab es kein Muster, auf
+#: das ein Aufraeumen passen konnte, und ihre Geraete blieben nach jedem
+#: Gesamtlauf liegen (Paragraph 5.39, Statuseintrag vom 27.11.2026).
+#:
+#: Acht Zeichen Praefix plus acht Zeichen Zufall sind genau die 16 von
+#: ``device.dev_eui`` (VARCHAR(16), Paragraph 5.18).
+DEV_PRAEFIX = "adab7e00"
 
 
 def _unique_eui() -> str:
-    """16-char hex aus UUID, eindeutig pro Test."""
-    return uuid.uuid4().hex[:16]
+    """16 Zeichen: stabiles Praefix plus acht Zufallszeichen."""
+    return f"{DEV_PRAEFIX}{uuid.uuid4().hex[:8]}"
 
 
 def _unique_short() -> str:
