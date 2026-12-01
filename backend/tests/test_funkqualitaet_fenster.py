@@ -250,12 +250,16 @@ async def test_rssi_und_snr_bleiben_im_fenster(
     Haelfte draussen ist.
     """
     session, geraet = geraet_mit_meldungen
-    rssi_min, rssi_med, snr_min, snr_med = await _empfangsdaten(
+    # Seit dem 01.12.2026 gibt ``_empfangsdaten`` eine Datenklasse
+    # zurueck und nicht vier Werte in Klammern: mit der Datenrate waeren
+    # es sieben geworden, und ein vertauschtes Paar faellt dann in keiner
+    # Pruefung mehr auf.
+    empfang = await _empfangsdaten(
         session,
         geraet.id,
         UMSTELLUNG_UTC - timedelta(hours=3),
         UMSTELLUNG_UTC,
         art=DeviceKind.THERMOSTAT,
     )
-    assert (rssi_min, rssi_med) == (-100, -100)
-    assert (snr_min, snr_med) == (Decimal("-5.0"), Decimal("-5.0"))
+    assert (empfang.rssi_min, empfang.rssi_median) == (-100, -100)
+    assert (empfang.snr_min, empfang.snr_median) == (Decimal("-5.0"), Decimal("-5.0"))
