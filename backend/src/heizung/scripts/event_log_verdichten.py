@@ -53,6 +53,30 @@ Was dieses Werkzeug nicht tut
   wiederholbar; schon verdichtete Chunks werden uebersprungen und
   gezaehlt.
 
+Die Groessen stimmen erst seit dem 01.12.2026
+--------------------------------------------
+
+Bis dahin stand in **jeder** Zeile ``0.0 MB`` — im Trockenlauf wie im
+echten Lauf. Der Grund steckt in der Signatur: ``chunks_detailed_size``
+nimmt eine **Hypertable** und gibt eine Zeile je Chunk zurueck. Mit
+einem **Chunk** aufgerufen liefert sie **keine Zeile** und **keinen
+Fehler**; die Summe daneben wurde ``NULL``, und das ``coalesce`` machte
+daraus eine Null (gemessen gegen ``timescale/timescaledb:latest-pg16``,
+TimescaleDB 2.26.3).
+
+Verdichtet wurde dabei richtig. Falsch waren nur die Zahlen, an denen
+der Betreiber ablesen soll, ob der Handgriff etwas gebracht hat —
+aufgefallen am 01.12.2026, als 28 Chunks mit 10 GB als „0,0 MB"
+durchliefen und erst ``df`` zeigte, dass zehn Gigabyte frei geworden
+waren.
+
+**Warum nicht ``pg_total_relation_size``.** Nach der Verdichtung liegen
+die Daten in einem internen Chunk, der sichtbare ist fast leer. An
+derselben Probe gemessen: 3,6 MB vorher, danach
+``pg_total_relation_size`` **24 kB** gegen ``chunks_detailed_size``
+**368 kB**. Die erste Zahl waere ein Gewinn von 99 Prozent, den es nicht
+gibt.
+
 Der Rueckweg
 ------------
 
@@ -100,12 +124,28 @@ TABELLE = "event_log"
 #: entscheiden soll, wie teuer der laufende Betrieb sein darf.
 VORGABE_TAGE = 14
 
+#: Wonach segmentiert wird. Steht als Konstante, weil Migration ``0043``
+#: dieselben zwei Werte setzt und ein Test sie gegeneinander haelt.
+SEGMENTBY = "room_id"
+
+#: Wonach innerhalb eines Segments sortiert wird: **alle** uebrigen
+#: Spalten des Primaerschluessels (Begruendung in
+#: ``_schalte_verdichtung_ein``).
+ORDERBY = "time DESC, evaluation_id, layer"
+
 
 @dataclass(frozen=True, slots=True)
 class ChunkStand:
-    """Ein Chunk und was wir ueber ihn wissen."""
+    """Ein Chunk und was wir ueber ihn wissen.
+
+    ``schema`` und ``chunk`` stehen einzeln da, weil
+    ``chunks_detailed_size`` nach genau diesen zwei Spalten filtert.
+    ``name`` ist die zusammengesetzte Form, die ``compress_chunk`` nimmt.
+    """
 
     name: str
+    schema: str
+    chunk: str
     bytes_gesamt: int
     verdichtet: bool
 
@@ -136,38 +176,71 @@ async def _hypertable_vorhanden(session: AsyncSession) -> bool:
 async def lies_chunks(session: AsyncSession, *, aelter_als_tage: int) -> list[ChunkStand]:
     """Die Chunks jenseits der Grenze, mit Groesse und Zustand.
 
-    ``show_chunks`` liefert die Namen, ``chunks_detailed_size`` die Bytes
-    und ``timescaledb_information.chunks`` das Kennzeichen, ob ein Chunk
-    schon verdichtet ist. Drei Quellen, **eine** Abfrage: zwei Abfragen
-    waeren zwei Zeitpunkte, und zwischen ihnen kann ein Chunk entstehen.
+    ``timescaledb_information.chunks`` liefert Namen und das Kennzeichen,
+    ob ein Chunk schon verdichtet ist; ``chunks_detailed_size`` die
+    Bytes. Zwei Quellen, **eine** Abfrage: zwei Abfragen waeren zwei
+    Zeitpunkte, und zwischen ihnen kann ein Chunk entstehen.
+
+    **Der Aufruf gilt der Hypertable, nicht dem Chunk.**
+    ``chunks_detailed_size`` gibt eine Zeile je Chunk zurueck und wird
+    hier einmal ausgewertet; gefiltert wird im ``JOIN``. Mit einem Chunk
+    aufgerufen gibt dieselbe Funktion **keine Zeile** zurueck, ohne zu
+    klagen — und genau daraus wurden bis zum 01.12.2026 lauter
+    ``0.0 MB`` (siehe Modul-Kopf).
+
+    **Der Tabellenname steht zweimal in den Parametern**, als ``:t`` und
+    als ``:rel``. Ein Parameter fuer beide Stellen bekommt von asyncpg
+    **einen** Typ — den der ersten Verwendung, hier ``regclass`` —, und
+    der Vergleich darunter bricht dann mit „operator does not exist:
+    name = regclass" ab. Mit einem Literal in ``psql`` faellt das nicht
+    auf; der Test gegen die echte Datenbank hat es gefunden.
     """
     zeilen = (
         await session.execute(
             text("""
-            SELECT c.chunk_schema || '.' || c.chunk_name AS name,
+            SELECT format('%I.%I', c.chunk_schema, c.chunk_name) AS name,
+                   c.chunk_schema AS schema_name,
+                   c.chunk_name AS chunk_name,
                    c.is_compressed AS verdichtet,
                    coalesce(d.total_bytes, 0) AS bytes_gesamt
             FROM timescaledb_information.chunks c
-            LEFT JOIN LATERAL (
-                SELECT sum(total_bytes) AS total_bytes
-                FROM chunks_detailed_size(
-                    format('%I.%I', c.chunk_schema, c.chunk_name)::regclass)
-            ) d ON true
+            LEFT JOIN chunks_detailed_size(cast(:rel AS regclass)) d
+                   ON d.chunk_schema = c.chunk_schema
+                  AND d.chunk_name = c.chunk_name
             WHERE c.hypertable_name = :t
               AND c.range_end < now() - make_interval(days => :tage)
             ORDER BY c.range_end
             """),
-            {"t": TABELLE, "tage": aelter_als_tage},
+            {"t": TABELLE, "rel": TABELLE, "tage": aelter_als_tage},
         )
     ).all()
     return [
         ChunkStand(
             name=str(z.name),
+            schema=str(z.schema_name),
+            chunk=str(z.chunk_name),
             bytes_gesamt=int(z.bytes_gesamt or 0),
             verdichtet=bool(z.verdichtet),
         )
         for z in zeilen
     ]
+
+
+async def _groesse(session: AsyncSession, chunk: ChunkStand) -> int:
+    """Der Platz **eines** Chunks, aus derselben Quelle wie ``lies_chunks``.
+
+    Gefiltert wird nach Schema und Name, weil ``chunks_detailed_size``
+    die Hypertable nimmt. ``pg_total_relation_size`` waere der kuerzere
+    Weg und der falsche (Modul-Kopf).
+    """
+    wert = await session.scalar(
+        text(
+            "SELECT total_bytes FROM chunks_detailed_size(cast(:t AS regclass)) "
+            "WHERE chunk_schema = :s AND chunk_name = :c"
+        ),
+        {"t": TABELLE, "s": chunk.schema, "c": chunk.chunk},
+    )
+    return int(wert or 0)
 
 
 async def lies_faktor(session: AsyncSession) -> tuple[int, int] | None:
@@ -235,6 +308,12 @@ async def _trockenlauf(session: AsyncSession, *, tage: int) -> int:
 async def _schalte_verdichtung_ein(session: AsyncSession) -> None:
     """Setzt die Verdichtungs-Eigenschaften der Hypertable, einmalig.
 
+    Die Werte stehen als ``SEGMENTBY`` und ``ORDERBY`` oben im Modul und
+    **ein zweites Mal** in Migration ``0043``: dort legt sie die Policy
+    an, hier setzt sie das Werkzeug fuer den Fall, dass jemand die
+    Eigenschaft von Hand abgeschaltet hat. Zwei Stellen, eine Wahrheit —
+    ``test_event_log_policy`` haelt sie gegeneinander.
+
     ``segmentby = room_id``: die Abfragen dieser Tabelle lesen „alle
     Eintraege eines Zimmers im Zeitraum" (Index ``ix_event_log_room_time``,
     Engine-Trace-Panel, ``room_history``). Wer danach segmentiert, packt
@@ -252,10 +331,10 @@ async def _schalte_verdichtung_ein(session: AsyncSession) -> None:
         text(f"""
         ALTER TABLE {TABELLE} SET (
             timescaledb.compress,
-            timescaledb.compress_segmentby = 'room_id',
-            timescaledb.compress_orderby = 'time DESC, evaluation_id, layer'
+            timescaledb.compress_segmentby = '{SEGMENTBY}',
+            timescaledb.compress_orderby = '{ORDERBY}'
         )
-        """)  # noqa: S608 — ``TABELLE`` ist eine Modulkonstante, keine Eingabe
+        """)  # noqa: S608 — alle drei sind Modulkonstanten, keine Eingabe
     )
 
 
@@ -278,15 +357,9 @@ async def _ausfuehren(session: AsyncSession, *, tage: int) -> int:
         # Alles-oder-nichts ueber Stunden.
         await session.execute(text("SELECT compress_chunk(:c)"), {"c": c.name})
         await session.commit()
-        nachher = (
-            await session.scalar(
-                text("SELECT sum(total_bytes) FROM chunks_detailed_size(cast(:c AS regclass))"),
-                {"c": c.name},
-            )
-            or 0
-        )
-        gewonnen += vorher - int(nachher)
-        print(f"  {c.name}: {_mb(vorher)} -> {_mb(int(nachher))}")
+        nachher = await _groesse(session, c)
+        gewonnen += vorher - nachher
+        print(f"  {c.name}: {_mb(vorher)} -> {_mb(nachher)}")
 
     print(f"\nFrei geworden: {_mb(gewonnen)}")
     print("Die Zeilen sind **alle** noch da; Abfragen lesen unveraendert.")

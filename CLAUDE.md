@@ -431,16 +431,26 @@ heizung-main ohne Live-Schaden, kostete aber 25 Min Aufräum-Zeit
   `root@heizung-test` tippt, läuft in einen Zeitüberlauf — **nicht** in
   eine Fehlermeldung, die den Grund nennt.
 
-  **Korrektur vom 10.11.2026.** Hier stand, Tailscale sei „seit dem
-  17.10.2026 `inactive`, der Node-Key abgelaufen". Beides ist falsch:
-  `tailscaled` **läuft** (als **Snap**, Dienst
-  `snap.tailscale.tailscaled.service`, `enabled` und `active`), das
-  Interface `tailscale0` existiert mit Adresse `100.82.226.57`, und der
-  Knoten ist **abgemeldet** statt abgelaufen — ein `tailscale login`
-  stellt den Weg wieder her. Die falsche Aussage entstand aus
-  `systemctl is-active tailscaled`: diese Unit gibt es nicht, die Antwort
-  `inactive` hieß „Unit unbekannt" (§5.68). Folge: der geplante Block C8
-  (UFW-Regel entfernen) ist zurückgestellt — RUNBOOK §10aw Block 2.
+  **Nachtrag vom 01.12.2026 — Tailscale ist entfernt.** Im
+  Wartungsfenster vom 01.12.2026 (06:40–07:27) wurde das Snap mit
+  `snap remove --purge tailscale` entfernt und die UFW-Regel auf
+  `tailscale0` gelöscht. Es gibt damit **keinen zweiten Netzweg** mehr
+  auf diese Maschine: der Zugang ist die öffentliche IP, der Notzugang
+  die **Hetzner-Konsole** (unten) — und die ist seither nicht mehr der
+  dritte Weg, sondern der zweite. Wer einen Befehl mit `tailscale`,
+  `tailscale0` oder `snap.tailscale.tailscaled.service` liest, liest
+  einen historischen Befund; RUNBOOK §10aw Block 2 beschreibt den Stand
+  vom 10.11.2026 und ist damit erledigt
+  (`docs/status/2026-12-01-wartungsfenster.md`).
+
+  **Die Lesson dahinter bleibt** (§5.68). Bis zum 10.11.2026 stand hier,
+  Tailscale sei „seit dem 17.10.2026 `inactive`, der Node-Key
+  abgelaufen" — beides falsch. Entstanden war die Aussage aus
+  `systemctl is-active tailscaled`: diese Unit gab es nicht, die Antwort
+  `inactive` hieß „Unit unbekannt". Der Dienst lief als Snap, der Knoten
+  war **abgemeldet** statt abgelaufen. Drei Zustände in drei Wochen, zwei
+  Korrekturen im Nachhinein — wer hier etwas liest, prüft es gegen die
+  Maschine, bevor er darauf aufsetzt (§5.77).
 - **Notzugang, wenn SSH nicht mehr geht:** die **Web-Konsole bei Hetzner**
   (`https://console.hetzner.cloud` → Projekt → Server `heizung-test` →
   **Console**). Sie hängt am Hypervisor, nicht am Netzwerk-Stack des
@@ -465,10 +475,9 @@ heizung-main ohne Live-Schaden, kostete aber 25 Min Aufräum-Zeit
 - **DNS:** Hetzner Online (konsoleH), NS `ns1.your-server.de`/`ns.second-ns.com`/`ns3.second-ns.de` — NICHT Hetzner Cloud DNS
 - **UFW:** aktiv, Port 22/80/443 offen, dazu **1883** (MQTT, der Datenweg des
   UG65 — siehe `docs/status/2026-11-07-vorfall-1883-sperre.md`, Sperren
-  schaltet die Anlage ab) und eine Regel für `tailscale0`. Die wirkt
-  heute nicht, weil der Tailscale-Knoten abgemeldet ist — der **Dienst
-  läuft aber**, und ein `tailscale login` macht sie in einer Minute
-  wieder wirksam (Korrektur vom 10.11.2026, siehe oben).
+  schaltet die Anlage ab). **Die Regel für `tailscale0` ist am
+  01.12.2026 gelöscht**, zusammen mit dem Snap: offen sind damit genau
+  diese vier Ports, und ein zweiter Netzweg existiert nicht mehr.
 - **SSH-Härtung** (gemessen 07.11.2026, `sshd -T`): `PasswordAuthentication
   no`, `KbdInteractiveAuthentication no`, `PermitRootLogin without-password`
   (also nur Schlüssel), `PermitEmptyPasswords no`, `MaxAuthTries 6`.
@@ -4064,6 +4073,46 @@ Liste, die das sichert, darf nicht von Hand gepflegt sein"**.
 Zusicherung auf die ganze Datei ist keine auf die Stelle), §5.89
 (Konfiguration mit Geheimnissen gezielt prüfen — dieselbe Familie:
 gezielt statt pauschal).
+
+### 5.94 Eine Zahl, die das Programm nur ausgibt, prüft kein Test (01.12.2026)
+
+`event_log_verdichten` hat vom 27.11. bis zum 01.12.2026 in **jeder**
+Zeile `0.0 MB` gemeldet — im Trockenlauf und im echten Lauf. Die Ursache
+steckte in einer Signatur: `chunks_detailed_size` nimmt eine
+**Hypertable** und gibt eine Zeile je Chunk zurück. Mit einem **Chunk**
+aufgerufen gibt sie **keine Zeile** und **keinen Fehler**; die Summe
+daneben wurde `NULL`, und das `coalesce` machte daraus eine Null.
+
+**Die Testdatei hatte zehn Zusicherungen gegen echtes TimescaleDB** —
+§5.50 war befolgt, und keine davon las die Bytes. Geprüft war, was das
+Werkzeug **entscheidet**: wie viele Chunks jenseits der Grenze liegen,
+welche davon verdichtet sind, dass der Trockenlauf nichts ändert, dass
+nach dem Lauf alle Zeilen noch da sind. Die Größe steuert keinen Zweig im
+Programm. Sie wird nur gedruckt. Deshalb hat sie niemand geprüft.
+
+**Der Betreiber liest aber genau sie.** Am 01.12.2026 liefen 28 Chunks
+mit zehn Gigabyte als „0,0 MB" durch; dass der Handgriff gewirkt hatte,
+war erst an `df` zu sehen (25 → 35 GB frei). Eine Ausgabe, auf die
+jemand eine Entscheidung stützt, gehört zum Vertrag des Programms — auch
+wenn im Code niemand sie liest.
+
+**Regel:** Für jeden Wert, den ein Werkzeug **ausgibt**, damit ein Mensch
+daran etwas entscheidet, gehört eine Zusicherung in die Tests. Sie muss
+nicht genau sein: ein `> 0` hätte hier gereicht.
+
+**Aber sie muss auf dasselbe Verfahren zielen.** `pg_total_relation_size`
+auf den sichtbaren Chunk wäre nach der Verdichtung fast null (gemessen:
+24 kB gegen 368 kB), also ein Gewinn von 99 Prozent, den es nicht gibt.
+Die Zusicherung hält deshalb die zwei Zahlen gegeneinander, statt nur
+„größer als null" zu sagen — sonst deckt sie den einen Fehler ab und
+lässt den nächsten durch.
+
+**Querverweise:** §5.68 (Behauptung gegen Befund — hier war die
+Behauptung eine gedruckte Zahl), §5.50 (gegen echtes Postgres laufen —
+war erfüllt und hat nicht genügt), §5.55 (ein grüner Lauf, der nichts
+geprüft hat), §5.76 (Wirkung statt Mechanik: `df` hat es gezeigt, der
+Status nicht), §5.88 (eine Zusicherung auf die Stelle statt auf die ganze
+Datei), RUNBOOK §10bh und §10bm.
 
 ---
 
