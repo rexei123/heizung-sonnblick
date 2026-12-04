@@ -30,7 +30,7 @@ der Kette:
 **Jedes Glied davon ist falsch.** Belegt am 07.11.:
 
 ```
-New client connected from 213.153.54.49:21331 as auto-0FC0BE47-…
+New client connected from <Hotel-IP>:21331 as auto-0FC0BE47-…
     (p4, c1, k30, u'gateway-ug65')
 ```
 

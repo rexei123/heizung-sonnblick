@@ -121,7 +121,7 @@ Zimmer 110**, Entscheidung vom 05.11., ebenfalls schlechter Funk. Das Bad
 * **Weg A** — das UG65 auf Basic Station umstellen. Voraussetzung ist
   Zugang zur UG65-Oberfläche; Menüpfade und Messplan sind noch nicht
   geschrieben.
-* **Weg B** — 1883 nur für die Hotel-IP `213.153.54.49` offen lassen. Die
+* **Weg B** — 1883 nur für die Hotel-IP offen lassen (Adresse seit dem 01.12.2026 nicht mehr im Repo, siehe RUNBOOK §10bn). Die
   Messung dazu („seit wann kommt `gateway-ug65` von dieser IP, gab es je
   eine andere") ist **noch nicht gelaufen**.
 

@@ -129,8 +129,8 @@ gefährlicher als ein Fehler, denn es sieht aus wie Erfolg.
 ## Befund 4 — Port 1883 steht öffentlich, und ein Gerät aus dem Haus klopft
 
 **Was gemessen wurde:** Mosquitto hört auf allen Adressen, IPv4 und IPv6.
-Ein Gerät mit der Adresse **213.153.54.49** — dem Internetanschluss des
-Hauses — versucht sich **alle paar Sekunden** ohne gültige Anmeldung.
+Ein Gerät mit der Adresse des **Internetanschlusses des
+Hauses** (Adresse seit dem 01.12.2026 nicht mehr im Repo, siehe RUNBOOK §10bn) versucht sich **alle paar Sekunden** ohne gültige Anmeldung.
 **Schon vor C4**, also nicht durch den Termin verursacht.
 
 **Hier steht eine Behauptung im Repo gegen eine andere, und das muss vor
@@ -163,7 +163,7 @@ UG65-Oberfläche steht unter Packet Forwarder, ob das Profil aus §10a.2
 noch aktiv ist und auf welchen Benutzernamen es zeigt. Das ist eine
 direkte Ablesung und braucht keine Protokoll-Forensik. Zweitbeste Quelle:
 die **Client-ID** in der `not authorised`-Zeile, zusammen mit der
-`New connection from 213.153.54.49`-Zeile unmittelbar davor — die beiden
+`New connection from <Hotel-IP>`-Zeile unmittelbar davor — die beiden
 gehören zusammen und sagen zumindest, *welches* Gerät klopft.
 
 **Deshalb wird nichts geschlossen, bevor das gelesen ist.** Ein intern

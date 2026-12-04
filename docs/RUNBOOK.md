@@ -7153,7 +7153,7 @@ Backup zu zweifeln. Ein Rückweg ohne eigene Prüfung ist kein Rückweg.
 > die Anlage 31 Minuten stillgelegt hat:
 >
 > ```
-> New client connected from 213.153.54.49:21331 as auto-0FC0BE47-…
+> New client connected from <Hotel-IP>:21331 as auto-0FC0BE47-…
 >     (p4, c1, k30, u'gateway-ug65')
 > ```
 >
@@ -13117,8 +13117,12 @@ berühren. Zusammen in einem Fenster, weil der teure Teil nicht der
 Handgriff ist, sondern die **Gateway-Prüfung danach** — und die gilt für
 alle drei zugleich.
 
-**Port 1883 ist nicht enthalten.** Die Sperre von außen braucht die
-externe IT (#385 bleibt blockiert); hier wird daran nichts gedreht.
+**Port 1883 ist nicht enthalten.** Hier stand, die Sperre von außen
+brauche die externe IT (#385) — das gilt seit dem 01.12.2026 nicht mehr:
+sie geht auf dieser Maschine, in der Kette `DOCKER-USER`, und steht in
+**§10bn**. In diesem Termin wird daran trotzdem nichts gedreht: eine
+Änderung am Datenweg des Gateways gehört nicht in einen Termin, in dem
+schon drei andere Handgriffe laufen (§5.1).
 
 > **Zu den Befehlen, die auch anderswo stehen.** Diese Liste wiederholt
 > Befehle aus §10ay (Gateway-Prüfung), §10ab (Sicherung), §10aw Block 2
@@ -13402,10 +13406,18 @@ sofort:
 ufw status verbose
 ```
 
-*ERWARTET:* 22, 80, 443 und 1883 unverändert offen, die
-`tailscale0`-Zeile weg. *STOPP, wenn* eine andere Regel fehlt → **Rückweg
-2** unten, und zwar vor jedem weiteren Befehl: ohne 1883 steht die Anlage
-(`docs/status/2026-11-07-vorfall-1883-sperre.md`).
+*ERWARTET:* 22, 80 und 443 unverändert offen, die `tailscale0`-Zeile
+weg. *STOPP, wenn* eine andere Regel fehlt → **Rückweg 2** unten, und
+zwar vor jedem weiteren Befehl.
+
+> **Port 1883 steht hier bewusst nicht in der Erwartung** (Korrektur vom
+> 01.12.2026). Er ist ein **veröffentlichter Container-Port**; ufw hängt
+> an INPUT und entscheidet ihn nicht. Hier stand „ohne 1883 steht die
+> Anlage", und das hat die ufw-Zeile zum Datenweg des Gateways gemacht,
+> der sie nie war — belegt am 07.11.2026, als eine Regel in
+> `DOCKER-USER` die Anlage stilllegte, während ufw unverändert
+> „ALLOW IN Anywhere" sagte. Wer wissen will, wer auf 1883 darf, fragt
+> **§10bn** (`mqtt-firewall.sh zeigen`), nicht `ufw status`.
 
 **2c. Snap entfernen**
 
@@ -13541,9 +13553,10 @@ systemctl list-timers --no-pager | grep heizung
 ```
 
 *ERWARTET:* elf Dienste `Up`; 40–55 Messwerte in fünf Minuten,
-`juengste` unter zwei Minuten; 22/80/443/1883 offen; mehr Platz als in
-0d; die Timer `heizung-deploy-pull` und `heizung-backup` mit einer
-nächsten Fälligkeit.
+`juengste` unter zwei Minuten; 22/80/443 offen (zu 1883 siehe §10bn —
+ufw entscheidet ihn nicht); mehr Platz als in 0d; die Timer
+`heizung-deploy-pull` und `heizung-backup` mit einer nächsten
+Fälligkeit.
 
 **Der erste Befehl ist der wichtigste.** Bleibt der Deploy-Timer aus
 (0e), hängt der Server auf dem Stand von heute und sagt es niemandem
@@ -13557,9 +13570,11 @@ Gateway** (§10ay Schritt 6) — nicht bei den Geräten.
 jetzt steht, ob Schritt 2 gelaufen oder entfallen ist, und welcher Faktor
 bei der Verdichtung herauskam. Der nächste Termin liest das.
 
-**Was dieser Termin nicht erledigt:** Port 1883 von außen (braucht
-externe IT, #385). Die Verdichtungs-Policy, die hier als offene
-Entscheidung stand, ist seit dem 01.12.2026 da — **§10bm**.
+**Was dieser Termin nicht erledigt:** Port 1883 von außen — der Weg
+dafür steht seit dem 01.12.2026 in **§10bn** und braucht keine externe
+IT mehr, aber er ist ein eigener Handgriff mit eigener Prüfung. Die
+Verdichtungs-Policy, die hier als offene Entscheidung stand, ist seit
+dem 01.12.2026 da — **§10bm**.
 
 **Querverweise:** §0.3 (Pflicht-Frage und Merge-Fenster), §10ab
 (Sicherung, Schritt 0.2), §10ay (Gateway-Prüfung nach einem Neustart),
@@ -14185,3 +14200,308 @@ Fehler in 0e), §10l (Dead-Man-Checks), §5.76 (Wirkung statt Mechanik —
 warum der Platz zählt und nicht der Status), §5.7 (ein stiller Ausfall,
 der wochenlang schweigt), §5.94 (die Zahl, die niemand geprüft hat),
 `docs/status/2026-12-01-wartungsfenster.md`.
+
+
+## 10bn. Port 1883 nur für die Hotel-IP (`DOCKER-USER`)
+
+**Stand 01.12.2026: gebaut, nicht angewendet.** Die Dateien liegen im
+Repo, auf dem Server ist **keine** Regel gesetzt. Dieser Abschnitt ist
+die Anleitung für den Termin, in dem das gemeinsam gemacht wird.
+
+**Was es ändert.** Auf Port 1883 darf von außen nur noch die
+**Hotel-IP**. Alles andere wird verworfen, bevor es den Broker erreicht.
+Die Anmeldung mit Benutzer und Passwort bleibt davor — die Sperre
+ersetzt sie nicht, sie nimmt ihr nur die Arbeit mit allem, was nicht aus
+dem Hotel kommt.
+
+### Der Befund, auf dem das steht (01.12.2026)
+
+| Frage | Antwort, gemessen |
+|---|---|
+| Läuft der Broker mit Auth? | `mosquitto.prod.conf` ist geladen: `allow_anonymous false`, `password_file`. Ein Test ohne Passwort endet mit **„not authorised"** |
+| Von welcher IP kommt das Gateway? | aus der Verbindungszeile im Mosquitto-Log abgelesen — **die Adresse steht nicht in diesem Repo**, sondern auf dem Server in `/etc/default/mqtt-firewall` |
+| Ist die IP stabil? | **1078 SSH-Anmeldungen** über Wochen, **alle** von dieser IP |
+| Ist sie zugesagt? | **Ja — die externe IT hat am 01.12.2026 bestätigt, dass die Hotel-IP eine feste Provider-IP ist** |
+| Steht schon etwas in `DOCKER-USER`? | **Nein**, die Kette ist leer |
+
+**Die Bestätigung der externen IT ist der Grund, warum diese Sperre
+vertretbar ist** — und sie ist kein Versprechen für immer. Eine feste IP
+heißt *selten*, nicht *nie*: ein Leitungswechsel, ein Tausch des
+Anschlusses oder eine Umstellung beim Provider ändert sie, und niemand
+kündigt das der Heizung an. Was dann passiert und was dann zu tun ist,
+steht unten unter „Wenn die Hotel-IP wechselt".
+
+### Warum `DOCKER-USER` und nicht ufw — und wie man das sieht
+
+Port 1883 ist ein **veröffentlichter Container-Port**. Verkehr von außen
+wird in `nat/PREROUTING` auf die Adresse des Containers umgeschrieben und
+läuft danach durch **FORWARD** — also durch `DOCKER-USER`. Die
+ufw-Regeln hängen an **INPUT** und sehen diesen Verkehr nie.
+
+**Belegt, nicht hergeleitet:** am 07.11.2026 hat **eine** Regel in
+`DOCKER-USER` (`-i eth0 -p tcp --dport 1883 -j DROP`) die Anlage
+**31 Minuten** ohne Messwerte stehen lassen — während die ufw-Regel
+unverändert `ALLOW IN Anywhere` sagte
+(`docs/status/2026-11-07-vorfall-1883-sperre.md`). Hätte ufw diesen Port
+entschieden, hätte die Regel nichts bewirkt.
+
+**Die Gegenprobe im laufenden Betrieb**, nach dem Anwenden:
+
+```bash
+/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh zeigen
+```
+
+*ERWARTET:* der Paketzähler der **Hotel-Regel** in `DOCKER-USER` läuft
+hoch (das Gateway sendet alle zehn Minuten), der Zähler einer ufw-Regel
+auf 1883 bleibt stehen. Zwei Zähler, eine Aussage: hier wird entschieden,
+dort nicht.
+
+### Was gebaut ist
+
+| Datei | Zweck |
+|---|---|
+| `infra/deploy/mqtt-firewall.sh` | Anwenden, Prüfen, Zeigen, Rückweg |
+| `infra/deploy/mqtt-firewall.default.example` | Vorlage für `/etc/default/mqtt-firewall` — die **eine** Stelle mit der IP |
+| `infra/deploy/systemd/heizung-mqtt-firewall.service` | setzt die Regeln bei jedem Start des Docker-Daemons |
+| `infra/deploy/systemd/install-mqtt-firewall.sh` | einmalige Einrichtung, **setzt selbst keine Regel** |
+| `backend/tests/test_mqtt_firewall.py` | elf Zusicherungen gegen das echte Skript, mit Attrappen statt `iptables` |
+
+**Warum systemd und nicht `/etc/ufw/after.rules`.** Drei Gründe, und der
+erste ist der, der im Betrieb zählt:
+
+1. **Ein Docker-Neustart ist der häufige Fall, nicht der Neustart der
+   Maschine.** Das Docker-Update aus §10bi Schritt 2 startet den Daemon
+   neu; `after.rules` wird dabei **nicht** ausgeführt (ufw lädt es beim
+   Hochfahren und bei `ufw reload`). Die Unit hängt über `PartOf` und
+   `WantedBy=docker.service` am Daemon und läuft bei **jedem** seiner
+   Starts.
+2. **Die Kette gehört Docker.** `DOCKER-USER` existiert erst, wenn der
+   Daemon sie angelegt hat. `After=docker.service` ist die einzige
+   Formulierung, die das garantiert.
+3. **Blast-Radius.** Ein Syntaxfehler in `after.rules` lässt den ganzen
+   ufw-Ladevorgang scheitern — also auch 22, 80 und 443. Ein
+   fehlgeschlagenes `ExecStart` betrifft nur diese eine Unit und steht in
+   `systemctl status`.
+
+**Was das offen lässt, und es bleibt offen:** zwischen dem Start des
+Daemons und dem Lauf der Unit liegen einige Sekunden, in denen 1883 für
+alle offen ist. Das ist die **sichere** Seite dieser Abwägung: die
+Gegenvariante (eine Dauer-Sperre in `after.rules`, Ausnahme per Unit)
+hätte in demselben Fenster das **Gateway** ausgesperrt — und das ist
+genau der Zustand vom 07.11.
+
+### Einmalige Einrichtung
+
+**SSH (Server, root):**
+
+```bash
+/opt/heizung-sonnblick/infra/deploy/systemd/install-mqtt-firewall.sh
+```
+
+Legt die Unit ab, schaltet sie ein (**ohne** zu starten) und erzeugt
+`/etc/default/mqtt-firewall` aus der Vorlage — mit dem **Platzhalter**
+`203.0.113.1`. Danach die echte IP eintragen:
+
+```bash
+grep HOTEL_IP /etc/default/mqtt-firewall
+```
+
+*ERWARTET:* `HOTEL_IP=` mit der **bestätigten Hotel-IP**. Steht dort noch der Platzhalter `203.0.113.1`, ist die
+Zeile zu ändern — das Skript weigert sich gegen eine **fehlende**
+Adresse, nicht gegen eine **falsche**. Die richtige steht im
+Mosquitto-Log:
+
+```bash
+docker logs deploy-mosquitto-1 2>&1 | grep "u'gateway-ug65'" | tail -3
+```
+
+### Anwenden — mit der Prüfung daneben (§5.0a)
+
+Die bequeme Form, für den Fall, dass niemand zwei Minuten danebensitzen
+kann. Sie setzt die Regeln, wartet zwei Minuten, prüft und nimmt bei
+Stille **selbst** zurück:
+
+```bash
+/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh anwenden waechter
+```
+
+Die Form für den Termin, in dem jemand zusieht:
+
+```bash
+systemctl start heizung-mqtt-firewall
+/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh pruefen
+```
+
+*ERWARTET* von `pruefen`:
+
+* **Messwerte der letzten zwei Minuten: rund 20.** Das ist die
+  Zusicherung, auf die es ankommt — sie beweist den ganzen Weg: Gateway →
+  Mosquitto → ChirpStack → API → Datenbank, und damit auch, dass die
+  **Verbindungen zwischen den Containern** unberührt sind.
+* Die Zahl der Anmeldungen (`u'gateway-ug65'`) darf **0** sein. Eine
+  stehende MQTT-Sitzung erzeugt keine Logzeile; 0 heißt hier „nicht neu
+  verbunden", nicht „nicht da" (§5.0a, die Falle vom 07.11.).
+
+**Keine Messwerte → sofort zurück, ohne weitere Diagnose.** Die Ursache
+sucht man mit laufender Anlage.
+
+### Der Rückweg — es gibt zwei, und sie sind nicht dasselbe
+
+| Befehl | wirkt | hält |
+|---|---|---|
+| `mqtt-firewall.sh zuruecknehmen` | sofort | **bis zum nächsten Docker-Neustart** |
+| `systemctl stop heizung-mqtt-firewall` | sofort | bis jemand die Unit wieder startet |
+
+**Das ist die Falle dieses Abschnitts.** Der erste Befehl ist der für die
+Zwei-Minuten-Prüfung: schnell, ohne Nebenwirkung. Er wird aber vom
+nächsten Start des Docker-Daemons **überholt** — die Unit setzt die
+Regeln wieder, und niemand sagt es. Wer den Port länger offen braucht
+(und der häufigste Grund dafür steht im nächsten Absatz), nimmt den
+zweiten.
+
+### Wenn die Hotel-IP wechselt — die Lehre vom 07.11.2026
+
+**Dann sperrt diese Regel das Gateway aus.** Nicht als Fehlfunktion,
+sondern genau wie gebaut: eine andere Quell-IP ist nicht die Hotel-IP.
+
+**Das Symptom, in dieser Reihenfolge:**
+
+| nach | was man sieht | Schwelle |
+|---|---|---|
+| 5 min | Kachel **Funk-Empfang** wird **gelb** („verzögert") | `funkempfang_gruen_max_min` |
+| 15 min | dieselbe Kachel wird **rot** („keine Meldungen") | `funkempfang_gelb_max_min` |
+| **180 min** | erst jetzt die **Mail** | `totalausfall_min` |
+
+Die Werte sind die Vorgaben aus `config.Settings`; die `.env` auf dem
+Server kann sie verstellen. Wer sich darauf verlässt, liest sie dort
+nach, statt diese Tabelle für den Befund zu nehmen (§5.68).
+
+**Die Kachel ist die Frühwarnung, nicht das Postfach.** Zwischen rot und
+der Mail liegen fast drei Stunden — am 07.11. hat der ganze Ausfall 44
+Minuten gedauert und **keine** Mail ausgelöst. Wer eine Regel auf 1883
+anfasst, sieht danach auf diese Kachel und nicht in sein Postfach.
+
+**Der Handgriff, in dieser Reihenfolge:**
+
+```bash
+systemctl stop heizung-mqtt-firewall
+```
+
+Das ist der haltbare Rückweg, und er steht hier als **erster** Schritt:
+die Anlage läuft wieder, bevor jemand die neue IP sucht.
+
+```bash
+docker logs deploy-mosquitto-1 --since 10m 2>&1 | grep "u'gateway-ug65'" | tail -3
+```
+
+*ERWARTET:* eine Verbindungszeile mit der **neuen** IP (`New client
+connected from <IP>:…`). Sie erscheint, sobald das Gateway wieder
+durchkommt — deshalb erst nach dem Rückweg.
+
+```bash
+sed -i 's/^HOTEL_IP=.*/HOTEL_IP=<NEUE IP>/' /etc/default/mqtt-firewall
+grep HOTEL_IP /etc/default/mqtt-firewall
+systemctl start heizung-mqtt-firewall
+/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh pruefen
+```
+
+**Eine Stelle, eine Zeile.** Die IP steht nur in dieser Datei — nicht in
+der Unit, nicht im Skript, nicht in einer ufw-Regel. Das ist der Grund,
+warum die ufw-Regel auf 1883 **weg** soll und nicht auf die Hotel-IP
+umgeschrieben wird: zwei Stellen mit derselben Adresse laufen beim ersten
+Wechsel auseinander, und dann sagt eine Firewall A und die andere B
+(§5.53).
+
+### Der Test „von fremder IP" — und warum er über den Zähler geht
+
+Von außen gegen die Sperre zu testen, geht nicht: wir haben keine zweite
+öffentliche IP. Und ein `nc` vom Server selbst ist **kein** Test — lokal
+erzeugter Verkehr läuft nicht durch FORWARD und sieht eine Regel in
+`DOCKER-USER` nie. **Der Beleg ist der Zähler der DROP-Regel:**
+
+```bash
+/opt/heizung-sonnblick/infra/deploy/mqtt-firewall.sh zeigen
+```
+
+*ERWARTET* nach ein paar Minuten: die **RETURN**-Regel (Hotel) zählt
+Pakete — das ist die Abnahme, denn sie beweist, dass hier entschieden
+wird. Die **DROP**-Regel zählt, was sonst noch anklopft. **Diese zweite
+Zahl ist kein Teil der Abnahme:** bleibt sie null, heißt das nur, dass
+gerade niemand geklopft hat, nicht dass die Regel nicht greift.
+
+Wer die Quellen sehen will, hängt für die Dauer der Messung eine
+Protokollregel davor:
+
+```bash
+iptables -I DOCKER-USER 1 -i eth0 -p tcp --dport 1883 ! -s "$(grep '^HOTEL_IP=' /etc/default/mqtt-firewall | cut -d= -f2-)" -j LOG --log-prefix "mqtt-drop " -m comment --comment "mqtt-hotel-log"
+journalctl -k --since '10 min ago' | grep mqtt-drop
+```
+
+Und danach wieder weg — die Regel trägt dasselbe Kennzeichen, also nimmt
+sie `mqtt-firewall.sh zuruecknehmen` mit.
+
+### Die ufw-Regel auf 1883 — weg, und warum
+
+**SSH (Server, root):**
+
+```bash
+ufw status numbered | grep 1883
+ufw delete <NUMMER>
+ufw status verbose
+```
+
+Die Nummer **unmittelbar vorher** lesen, nie aus einem älteren Ausdruck
+(dieselbe Falle wie in §10bi 2b).
+
+**Warum weg und nicht nur der Kommentar korrigiert.** Der Kommentar an
+der Regel sagte „anonymous", und das ist seit Sprint 6.6.4 falsch: der
+Broker läuft mit `allow_anonymous false` und `password_file`. Ihn zu
+korrigieren wäre aber die kleinere Hälfte:
+
+* Die Regel sagt `ALLOW IN Anywhere`. **Nach dieser Umstellung ist das
+  die Gegenaussage zur Wirklichkeit** — erlaubt ist eine IP. Ein
+  Eintrag, der das Gegenteil der geltenden Regel behauptet, ist genau
+  das, was am 04.11. (ein „verwaister" Broker-Benutzer, der der Datenweg
+  war) und am 07.11. (ein Port, von dem ich annahm, dort käme nichts) die
+  Fehler ausgelöst hat: **nicht die Handlung war falsch, sondern der
+  Eintrag, auf den sie sich berief.** §10aw zieht daraus für die
+  `tailscale0`-Regel denselben Schluss.
+* Sie entscheidet diesen Verkehr nicht (oben belegt), kostet also keine
+  Erreichbarkeit beim Entfernen.
+* Sie fällt beim Entfernen **zu** und nicht auf: würde Mosquitto je auf
+  den Host gebunden (`network_mode: host`, oder nur noch über
+  `docker-proxy`), dann wäre ufw plötzlich zuständig — und die
+  Vorgabe-Sperre würde den Port schließen. Das ist in zwei Minuten
+  sichtbar (§5.0a) und die richtige Richtung für einen Zweifelsfall.
+
+**Was danach in `ufw status` fehlt**, und das ist der Preis: 1883 steht
+dort nicht mehr. Wer dort nachsieht, darf daraus **nicht** „geschlossen"
+lesen. Deshalb nennt `mqtt-firewall.sh zeigen` beide Ebenen in einer
+Ausgabe — die Regeln, die entscheiden, und die Feststellung, dass ufw es
+nicht tut.
+
+### Was diese Sperre nicht ist
+
+* **Kein Ersatz für die Anmeldung.** `allow_anonymous false` und die
+  Passwortdatei bleiben der eigentliche Schutz. Die Sperre nimmt die
+  Angriffsfläche weg, nicht die Tür.
+* **Kein Schutz gegen das Hotelnetz selbst.** Wer im Hotel-WLAN sitzt,
+  kommt an den Port — und trifft dort die Anmeldung.
+* **Kein Ersatz für #385.** Dieser PR **ersetzt** #385 inhaltlich: dort
+  sollte Mosquitto auf `127.0.0.1` gebunden werden, und genau dieser
+  Vorschlag hat am 07.11. die Anlage abgeschaltet, weil das Gateway über
+  diesen Port publiziert. Die Bindung bleibt, die Quelle wird begrenzt.
+  #385 kann nach dem Merge geschlossen werden — das ist eine
+  Entscheidung des Betreibers, keine dieses Abschnitts.
+* **Keine Hetzner-Cloud-Firewall.** Die Sperre sitzt auf der Maschine.
+  Wer sie eine Ebene höher will, braucht die Cloud-Firewall — dann aber
+  bitte nicht zusätzlich, sondern statt dessen (§5.53, zwei Stellen mit
+  derselben Adresse).
+
+**Querverweise:** §5.0a (vorher belegen, nachher messen — die Regel, aus
+der dieser Abschnitt entstanden ist), §10ay (Gateway-Prüfung, der Weg des
+UG65), §10aw (dieselbe Lehre an der `tailscale0`-Regel), §10bi (das
+Wartungsfenster, in dem 1883 ausdrücklich **nicht** angefasst wird),
+§5.53 (eine Wahrheit an einer Stelle), §5.68 (Befund statt Behauptung),
+`docs/status/2026-11-07-vorfall-1883-sperre.md`,
+`docs/status/2026-12-01-port-1883-hotel-ip.md`.
