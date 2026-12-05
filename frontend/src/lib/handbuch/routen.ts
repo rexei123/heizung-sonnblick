@@ -38,7 +38,7 @@ export const ROUTE_ZU_ARTIKEL: Record<string, string> = {
   "/szenarien": "seite-szenarien",
   "/devices": "seite-thermostate",
   "/einstellungen/gateway": "seite-gateway",
-  "/analyse/temperaturverlauf": "seite-temperaturverlauf",
+  "/analyse": "seite-analyse",
   "/einstellungen/hotel": "seite-hotel",
   "/einstellungen/saison": "seite-saison",
   "/einstellungen/benutzer": "seite-benutzer",

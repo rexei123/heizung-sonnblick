@@ -56,6 +56,7 @@ from heizung.rules.tagesplan import (
 )
 from heizung.rules.window_state import detect_open_window_zones
 from heizung.services import override_service
+from heizung.uhrzeit import ist_in_nachtfenster
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -441,14 +442,12 @@ def _resolve_field(field_name: str, ctx: _RoomContext) -> Any:
 def _is_in_night_window(now_local_time: time, night_start: time, night_end: time) -> bool:
     """Liegt die Uhrzeit im Nacht-Fenster? Faehrt korrekt ueber Mitternacht.
 
-    Beispiel: night_start=22:00, night_end=06:00 -> "Nacht" wenn t>=22:00 ODER t<06:00.
-    Beispiel: night_start=01:00, night_end=05:00 -> "Nacht" wenn 01:00<=t<05:00.
+    **Die Rechnung steht seit dem 05.12.2026 in ``heizung.uhrzeit``**, weil
+    die Auffaelligkeiten dieselbe Frage stellen (dort die Begruendung).
+    Diese Huelle bleibt, damit die Aufrufer und ihre Tests unveraendert
+    lesen — verhaltensneutral (Paragraph 5.47).
     """
-    if night_start <= night_end:
-        # Kein Wrap: gleiches Datum
-        return night_start <= now_local_time < night_end
-    # Wrap ueber Mitternacht
-    return now_local_time >= night_start or now_local_time < night_end
+    return ist_in_nachtfenster(now_local_time, night_start, night_end)
 
 
 def _absenk_schritt(ctx: _RoomContext, *, detail: str) -> LayerStep:

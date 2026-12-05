@@ -1,9 +1,9 @@
 ---
 titel: Dashboard
 kategorie: Die Seiten
-stichworte: Übersicht, Kacheln, Melder, Algorithmen-Lauf, Belegungsliste, Relais
+stichworte: Übersicht, Kacheln, Melder, Algorithmen-Lauf, Belegungsliste, Relais, Tipps, Vorschläge
 rollen: alle
-stand: 2026-12-01
+stand: 2026-12-05
 route: /
 ---
 
@@ -185,3 +185,18 @@ Zeigt, wann die Liste von heute eingegangen ist. Kommt sie nicht, geht
 nach acht Stunden eine Mail an die hinterlegte Adresse — der
 **Listen-Wächter**. Was dann zu tun ist, steht unter
 [Belegungsliste fehlt](/handbuch/ablauf-liste-fehlt).
+
+## Tipps
+
+Unter den Kacheln, und **nur für den Betreiber**: höchstens ein paar
+Vorschläge aus den Auffälligkeiten, und nur solche, die seit mehreren
+Tagen in Folge bestehen. Beide Zahlen stehen in der Kachel selbst.
+
+Das ist **keine Warnung** — nichts Rotes, und die Kachel verschwindet
+ganz, wenn es nichts zu sagen gibt. Ändern lässt sich von dort nichts;
+der Weg führt in den Reiter [Analyse](/handbuch/seite-analyse), wo die
+ganze Liste steht, samt Begründung und Wegklicken.
+
+Warum nur für den Betreiber: ein Tipp schlägt vor, eine Einstellung des
+**Hauses** zu ändern. Ein Mitarbeiter würde dort einen Auftrag lesen, den
+er nicht geben kann.
