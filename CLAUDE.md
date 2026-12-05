@@ -4123,6 +4123,48 @@ geprüft hat), §5.76 (Wirkung statt Mechanik: `df` hat es gezeigt, der
 Status nicht), §5.88 (eine Zusicherung auf die Stelle statt auf die ganze
 Datei), RUNBOOK §10bh und §10bm.
 
+### 5.95 Eine Ortszeit-Mitternacht, die `.date()` auf den Vortag legt (05.12.2026)
+
+`time_bucket('1 day', time, 'Europe/Vienna')` gibt die **Ortszeit**-
+Mitternacht zurück — als `timestamptz`, also als Zeitpunkt. Im Winter ist
+das `2026-12-05T00:00+01:00`, und derselbe Zeitpunkt in UTC ist
+`2026-12-04T23:00Z`. asyncpg liefert ihn als UTC-`datetime`, und
+`.date()` darauf ergibt **den 4.** — einen Tag zu früh.
+
+Gefunden beim ersten Lauf von `services/wetter.lies_aussentage` gegen die
+echte Datenbank: 36 Messwerte vom 05.12. standen als Tageszeile des
+04.12. da. **Der Fehler ist unsichtbar**, weil die Zeile plausibel
+aussieht: ein Tag, ein Mittelwert, nichts fehlt. Sichtbar wird er erst
+neben einer zweiten Reihe — Belegung, Heizbedarf, Gasrechnung —, und dann
+ist die Verschiebung eine Aussage über den falschen Tag.
+
+**Richtig:** erst in die Ortszone, dann der Tag.
+
+```python
+zone = ZoneInfo(DEFAULT_HOTEL_TIMEZONE)
+tag = zeile.tag.astimezone(zone).date()   # nicht zeile.tag.date()
+```
+
+**Dasselbe gilt für `::date` in SQL.** Ein `t.tag::date` liest den
+Zeitpunkt in der **Sitzungszone** des Servers (bei uns UTC) und hat
+genau denselben Fehler — nur ohne Python-Code, in dem man ihn sucht. Wer
+den Tag als Tag braucht, lässt die Marke als `timestamptz` kommen und
+rechnet sie oben um, oder schreibt `AT TIME ZONE` explizit dazu.
+
+**Die Probe, und sie kostet eine Minute:** einen Messwert um **23:30
+UTC** schreiben und prüfen, in welcher Tageszeile er landet. Im Winter
+muss es der **Folgetag** sein. Ein Test, der nur Werte um die Mittagszeit
+prüft, ist gegen diese Klasse blind — und Mittagswerte sind das, was man
+beim Schreiben eines Tests zuerst hinschreibt.
+(`test_wetter.py::test_der_tag_ist_ein_ortszeit_tag`)
+
+**Querverweise:** §5.74 (Kalendertag-Strings im Frontend nie durch
+`new Date()` — dieselbe Wurzel, eine Ebene höher), §5.65 (UTC-Wallclock
+gegen Lokal-Konfiguration in der Engine — dieselbe Wurzel, eine Ebene
+tiefer), §5.59 (zwei Zeitquellen in einem Test), §5.53 (die Zone steht in
+Migration `0045` **und** in `rules.constants`; ein Test hält sie
+gegeneinander), RUNBOOK §10bo.
+
 ---
 
 ## 6. Pre-Push-Backend (Win-Host, PowerShell)
