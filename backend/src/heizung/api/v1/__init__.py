@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from heizung.api.v1.analyse import router as analyse_router
 from heizung.api.v1.auth import router as auth_router
 from heizung.api.v1.dashboard import router as dashboard_router
 from heizung.api.v1.devices import router as devices_router
@@ -32,5 +33,6 @@ router.include_router(scenarios_router)
 router.include_router(overrides_router)
 router.include_router(dashboard_router)
 router.include_router(integrations_router)
+router.include_router(analyse_router)
 
 __all__ = ["router"]

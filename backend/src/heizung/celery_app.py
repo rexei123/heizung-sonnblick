@@ -49,6 +49,7 @@ app: Celery = Celery(
         "heizung.tasks.platten_tasks",
         "heizung.tasks.gehaeuse_tasks",
         "heizung.tasks.schutz_tasks",
+        "heizung.tasks.wetter_tasks",
     ],
 )
 
@@ -248,6 +249,30 @@ app.conf.update(
         "schutzsperren-every-5min": {
             "task": "heizung.pruefe_schutzsperren",
             "schedule": 300.0,
+            "options": {"queue": "heizung_default"},
+        },
+        # 05.12.2026: Wetter aufzeichnen (Spezifikation A).
+        #
+        # Zehn Minuten ist der Takt der TAWES-Stationen; schneller zu
+        # fragen liefert dieselben Zeilen. Jeder Lauf holt die letzten
+        # ``wetter_rueckblick_h`` Stunden erneut, damit eine Luecke von
+        # selbst heilt — das ist die ganze Nachlade-Logik.
+        #
+        # Versetzt auf die Minuten 3, 13, 23, ...: die Station stellt
+        # ihren Zehn-Minuten-Wert erst nach dem Intervall bereit, und die
+        # stuendlichen Waechter liegen auf :10, :20, :40 und :50.
+        "wetter-messwerte-10min": {
+            "task": "heizung.hole_wetter_messwerte",
+            "schedule": crontab(minute="3,13,23,33,43,53"),
+            "options": {"queue": "heizung_default"},
+        },
+        # Alle drei Stunden, weil die GeoSphere alle drei Stunden einen
+        # neuen Modellauf bereitstellt (gemessen: ``reference_time``
+        # 00:00, 03:00, 06:00 ... UTC). Eine halbe Stunde nach dem Lauf,
+        # damit er fertig ist.
+        "wetter-prognose-3h": {
+            "task": "heizung.hole_wetter_prognose",
+            "schedule": crontab(minute=30, hour="*/3"),
             "options": {"queue": "heizung_default"},
         },
     },
