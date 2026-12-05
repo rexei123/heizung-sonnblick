@@ -68,6 +68,12 @@ Hauses und kein Hinweis auf ein zu kaltes Zimmer.
 Fehlt die Zeile — Zimmer neu, Engine-Lauf aelter als die Historie —, hat
 die Uebersteuerung **keine Richtung** und zaehlt in ``ohne_richtung``.
 Sie auf „hoch" zu raten waere eine Zahl, die aussieht wie eine Messung.
+
+**Die Zuordnung selbst steht in ``services/uebersteuerungen``**, seit die
+Auffaelligkeiten 1 bis 6 dieselbe Frage stellen. Zwei ``LATERAL``-
+Abfragen auf denselben Sachverhalt waeren zwei Wahrheiten, und die
+zweite laeuft beim ersten Nachjustieren von der ersten weg
+(Paragraph 5.53). Gezaehlt wird hier, zugeordnet wird dort.
 """
 
 from __future__ import annotations
@@ -83,6 +89,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from heizung.config import get_settings
 from heizung.models.enums import Orientation
+from heizung.services import uebersteuerungen
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +119,9 @@ HIMMELSRICHTUNG_GRUPPE: dict[Orientation, str] = {
 HIMMELSRICHTUNG_REIHE = ("N", "O", "S", "W")
 
 #: Die Quellen, die als **Gast**-Uebersteuerung gelten (Modulkopf).
-GAST_QUELLEN = ("device", "device_manual")
+#: Derselbe Wert wie in ``services/uebersteuerungen`` — und derselbe
+#: Gegenstand, deshalb ein Verweis und keine zweite Liste.
+GAST_QUELLEN = uebersteuerungen.GAST_QUELLEN
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,48 +201,15 @@ _WERTE_SQL = """
     GROUP BY gruppe
 """
 
+# Eine Zeile **je Zimmer**, nicht je Gruppe: dieselbe Zuordnung zaehlt
+# zweimal — die Zimmer einer Gruppe und die Drehungen ihrer Zimmer. Zwei
+# Abfragen mit zwei ``CASE``-Ketten waeren zwei Wahrheiten darueber,
+# welches Zimmer wohin gehoert (Paragraph 5.53).
 _ZIMMER_SQL = """
-    SELECT {gruppe} AS gruppe, count(*) AS zimmer
+    SELECT r.id AS room_id, {gruppe} AS gruppe
     FROM room r
     JOIN room_type rt ON rt.id = r.room_type_id
     WHERE {gruppe} IS NOT NULL
-    GROUP BY 1
-"""
-
-# Die Richtung je Uebersteuerung: der Sollwert, den die Steuerung zuletzt
-# **vor** der Uebersteuerung befohlen hat. ``LATERAL`` je Zeile, weil es
-# ein „letzter Wert davor" ist und kein Join auf Gleichheit.
-#
-# ``mo.created_at`` und nicht ``expires_at``: gefragt ist, wann jemand am
-# Rad gedreht hat.
-_RICHTUNG_SQL = """
-    WITH uebersteuerung AS (
-        SELECT {gruppe} AS gruppe,
-               mo.setpoint,
-               vorher.setpoint_out AS damals
-        FROM manual_override mo
-        JOIN room r ON r.id = mo.room_id
-        JOIN room_type rt ON rt.id = r.room_type_id
-        LEFT JOIN LATERAL (
-            SELECT el.setpoint_out
-            FROM event_log el
-            WHERE el.room_id = mo.room_id
-              AND el.layer = 'hard_clamp'
-              AND el.setpoint_out IS NOT NULL
-              AND el.time <= mo.created_at
-            ORDER BY el.time DESC
-            LIMIT 1
-        ) AS vorher ON true
-        WHERE mo.created_at >= :ab AND mo.created_at < :bis
-          AND mo.source = ANY(:quellen)
-    )
-    SELECT gruppe,
-           count(*) FILTER (WHERE damals IS NOT NULL AND setpoint > damals) AS hoch,
-           count(*) FILTER (WHERE damals IS NOT NULL AND setpoint < damals) AS runter,
-           count(*) FILTER (WHERE damals IS NULL) AS ohne_richtung
-    FROM uebersteuerung
-    WHERE gruppe IS NOT NULL
-    GROUP BY gruppe
 """
 
 
@@ -246,10 +222,16 @@ async def lies_vergleich(
 ) -> list[Vergleichsgruppe]:
     """Die Gruppen eines Vergleichs, sortiert wie die Anzeige sie zeigt.
 
-    Drei Abfragen: Werte, Zimmerzahl, Uebersteuerungen. Getrennt, weil
-    sie verschiedene Koerner haben — Messwert, Zimmer, Uebersteuerung —
-    und ein Join daraus die Sorte Abfrage ist, die bei der ersten
-    Aenderung stillschweigend doppelt zaehlt.
+    Drei Abfragen: Werte, Zimmer, Uebersteuerungen. Getrennt, weil sie
+    verschiedene Koerner haben — Messwert, Zimmer, Uebersteuerung — und
+    ein Join daraus die Sorte Abfrage ist, die bei der ersten Aenderung
+    stillschweigend doppelt zaehlt.
+
+    Die Drehungen kommen aus ``services/uebersteuerungen`` und werden
+    hier **je Zimmer** in ihre Gruppe gelegt. Deshalb braucht die
+    Zimmer-Abfrage die Zimmer-Nummern und nicht bloss eine Anzahl: die
+    Zuordnung Zimmer → Gruppe ist dieselbe, ob man Zimmer zaehlt oder
+    Drehungen.
 
     Eine Gruppe **ohne** belegte Messwerte erscheint trotzdem, mit
     ``None`` in den Werten: dass eine Etage keine Daten hat, ist die
@@ -268,26 +250,30 @@ async def lies_vergleich(
             )
         ).all()
     }
-    zimmer: dict[str, int] = {
-        zeile.gruppe: int(zeile.zimmer)
+    zimmer_gruppe: dict[int, str] = {
+        int(zeile.room_id): zeile.gruppe
         for zeile in (
             await session.execute(text(_ZIMMER_SQL.format(gruppe=spalte)))  # noqa: S608
         ).all()
     }
-    richtung: dict[str, object] = {
-        zeile.gruppe: zeile
-        for zeile in (
-            await session.execute(
-                text(_RICHTUNG_SQL.format(gruppe=spalte)),  # noqa: S608
-                {"ab": ab, "bis": bis, "quellen": list(GAST_QUELLEN)},
-            )
-        ).all()
-    }
+    drehungen = await uebersteuerungen.lies_drehungen(session, ab=ab, bis=bis)
 
     if gruppierung is Gruppierung.HIMMELSRICHTUNG:
         werte = _falte_himmelsrichtung(werte)
-        zimmer = _falte_zimmer(zimmer)
-        richtung = _falte_richtung(richtung)
+        zimmer_gruppe = _falte_zimmergruppen(zimmer_gruppe)
+
+    zimmer: dict[str, int] = {}
+    for gruppe in zimmer_gruppe.values():
+        zimmer[gruppe] = zimmer.get(gruppe, 0) + 1
+
+    richtung: dict[str, _Richtungszahlen] = {}
+    for drehung in drehungen:
+        gruppe_der_drehung = zimmer_gruppe.get(drehung.room_id)
+        if gruppe_der_drehung is None:
+            # Ein Zimmer ohne Gruppenwert (Etage oder Himmelsrichtung
+            # nicht gesetzt) — dieselbe Auslassung wie bei der Zimmerzahl.
+            continue
+        richtung.setdefault(gruppe_der_drehung, _Richtungszahlen()).aufnehmen(drehung)
 
     gruppen: list[Vergleichsgruppe] = []
     for schluessel in _reihenfolge(gruppierung, set(werte) | set(zimmer) | set(richtung)):
@@ -362,25 +348,19 @@ def _falte_himmelsrichtung(werte: dict[str, object]) -> dict[str, object]:
     return dict(ergebnis.items())
 
 
-def _falte_zimmer(zimmer: dict[str, int]) -> dict[str, int]:
-    ergebnis: dict[str, int] = {}
-    for rohschluessel, anzahl in zimmer.items():
-        gruppe = _gruppe_der_richtung(rohschluessel)
-        if gruppe is None:
-            continue
-        ergebnis[gruppe] = ergebnis.get(gruppe, 0) + anzahl
-    return ergebnis
+def _falte_zimmergruppen(zimmer_gruppe: dict[int, str]) -> dict[int, str]:
+    """Die Zimmer-Zuordnung von acht Orientierungen auf vier Gruppen.
 
-
-def _falte_richtung(richtung: dict[str, object]) -> dict[str, object]:
-    ergebnis: dict[str, _GefalteneRichtung] = {}
-    for rohschluessel, zeile in richtung.items():
-        gruppe = _gruppe_der_richtung(rohschluessel)
-        if gruppe is None:
-            continue
-        ziel = ergebnis.setdefault(gruppe, _GefalteneRichtung())
-        ziel.aufnehmen(zeile)
-    return dict(ergebnis.items())
+    Uebersetzt wird **je vorkommenden Wert** und nicht je Zimmer: sonst
+    meldete ein unbekannter Wert der Datenbank einmal pro Zimmer, und
+    hundert gleiche Warnungen sind keine Warnung mehr.
+    """
+    uebersetzung = {roh: _gruppe_der_richtung(roh) for roh in set(zimmer_gruppe.values())}
+    return {
+        room_id: gruppe
+        for room_id, roh in zimmer_gruppe.items()
+        if (gruppe := uebersetzung[roh]) is not None
+    }
 
 
 class _GefalteneWerte:
@@ -420,16 +400,25 @@ class _GefalteneWerte:
         return self._innen_summe / self._innen_gewicht
 
 
-class _GefalteneRichtung:
+class _Richtungszahlen:
+    """Drei Zaehler je Gruppe, gefuellt aus den Drehungen des Dienstes.
+
+    Die Richtung selbst beurteilt ``Drehung`` (dort steht, warum „kein
+    damaliger Sollwert" ein eigener Zustand ist und nicht „hoch").
+    """
+
     def __init__(self) -> None:
         self.hoch = 0
         self.runter = 0
         self.ohne_richtung = 0
 
-    def aufnehmen(self, zeile: object) -> None:
-        self.hoch += int(getattr(zeile, "hoch", 0) or 0)
-        self.runter += int(getattr(zeile, "runter", 0) or 0)
-        self.ohne_richtung += int(getattr(zeile, "ohne_richtung", 0) or 0)
+    def aufnehmen(self, drehung: uebersteuerungen.Drehung) -> None:
+        if drehung.hoch:
+            self.hoch += 1
+        elif drehung.runter:
+            self.runter += 1
+        elif drehung.ohne_richtung:
+            self.ohne_richtung += 1
 
 
 def _reihenfolge(gruppierung: Gruppierung, schluessel: set[str]) -> list[str]:

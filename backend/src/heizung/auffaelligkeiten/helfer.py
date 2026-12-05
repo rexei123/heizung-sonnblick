@@ -1,0 +1,242 @@
+"""Was mehr als eine Regel braucht — und deshalb nur einmal steht.
+
+Jede Funktion hier beantwortet eine Frage, die in mehreren Regeln
+vorkommt: ein Median, ein Anteil, „wie viele Tage in Folge", „auf halbe
+Grad gerundet". Zwei Regeln, die den Median verschieden bilden, geben
+zwei Zahlen fuer denselben Sachverhalt — und die zweite ist die, die
+niemand nachrechnet (Paragraph 5.53).
+
+Alles hier ist eine **reine Funktion** ohne Datenbank und ohne Uhr.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from heizung.auffaelligkeiten.datenlage import Datenlage, Zimmer, Zimmerstunde
+from heizung.config import get_settings
+
+#: Eine Stunde — die Auflösung dieses Unterreiters (``datenlage``).
+STUNDE = timedelta(hours=1)
+
+
+def median(werte: Sequence[Decimal]) -> Decimal | None:
+    """Median, bei gerader Stichprobe das Mittel der beiden Mittleren.
+
+    ``None`` bei leerer Reihe — **nicht** ``0``. Eine Null waere eine
+    Messung, die es nicht gab, und sie wuerde in jedem Vergleich
+    mitrechnen.
+    """
+    if not werte:
+        return None
+    geordnet = sorted(werte)
+    mitte = len(geordnet) // 2
+    if len(geordnet) % 2 == 1:
+        return geordnet[mitte]
+    return ((geordnet[mitte - 1] + geordnet[mitte]) / 2).quantize(Decimal("0.01"))
+
+
+def auf_schritt(wert: Decimal, schritt: Decimal | None = None) -> Decimal:
+    """Auf das Raster runden, in dem Sollwerte einstellbar sind.
+
+    Vorgabe ``soll_schritt_k`` (0,5). Ein Vorschlag von 21,3 Grad waere
+    nicht eingebbar, und ein Vorschlag, den die Oberflaeche ablehnt, ist
+    schlimmer als keiner.
+    """
+    raster = schritt if schritt is not None else get_settings().soll_schritt_k
+    if raster <= 0:
+        return wert
+    return (wert / raster).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * raster
+
+
+def anteil_pct(teil: int, ganz: int) -> int | None:
+    """Anteil in Prozent, gerundet. ``None`` bei leerem Nenner.
+
+    ``None`` und nicht ``0``: „null von null" ist keine Null, sondern
+    keine Aussage — und eine Null wuerde jede ``>=``-Schwelle bestehen,
+    die bei 0 beginnt.
+    """
+    if ganz <= 0:
+        return None
+    return round(100 * teil / ganz)
+
+
+def tage_in_folge(tage: Iterable[date]) -> int:
+    """Die laengste Kette aufeinanderfolgender Tage.
+
+    Die Spezifikation verlangt fuer die Tipps-Kachel „mindestens drei
+    Tage in Folge". Gezaehlt wird die **laengste** Kette und nicht die
+    Zahl der Tage: sieben einzelne Tage ueber sieben Wochen waeren sonst
+    „sieben in Folge".
+    """
+    geordnet = sorted(set(tage))
+    if not geordnet:
+        return 0
+    beste = laufend = 1
+    for vorher, jetzt in zip(geordnet, geordnet[1:], strict=False):
+        laufend = laufend + 1 if jetzt - vorher == timedelta(days=1) else 1
+        beste = max(beste, laufend)
+    return beste
+
+
+def dominanz_pct(eine: int, andere: int) -> int | None:
+    """Anteil der einen Richtung an beiden, in Prozent.
+
+    Entscheidet, ob aus einer Auffaelligkeit ein **Vorschlag** wird: bei
+    halb hoch und halb runter ist der Sollwert nicht falsch, sondern die
+    Gaeste sind verschieden.
+    """
+    return anteil_pct(eine, eine + andere)
+
+
+def soll_verfehlt(stunde: Zimmerstunde) -> bool | None:
+    """Lag das Ist mehr als die Komfort-Toleranz unter dem Soll?
+
+    ``None`` heisst „nicht beurteilbar" (eine der beiden Zahlen fehlt) —
+    und das ist nicht dasselbe wie „Soll gehalten". Dieselbe Toleranz wie
+    die Komfortquote im Unterreiter „Haus", damit nicht zwei Zahlen
+    darueber entscheiden, wann ein Zimmer zu kalt ist.
+    """
+    abstand = stunde.abstand_k
+    if abstand is None:
+        return None
+    return abstand < -get_settings().komfort_toleranz_k
+
+
+def ist_belegt(lage: Datenlage, room_id: int, zeitpunkt: datetime) -> bool:
+    """Ob zu diesem Zeitpunkt ein Aufenthalt lief.
+
+    Aus der Aufenthaltsliste und **nicht** aus ``room.status``: der Status
+    ist der Stand von jetzt, gefragt ist ein Zeitpunkt im Fenster
+    (Paragraph 5.53 — zwei Quellen fuer dieselbe Wahrheit).
+    """
+    return any(a.ankunft <= zeitpunkt < a.abreise for a in lage.aufenthalte_von(room_id))
+
+
+def freie_stunden(lage: Datenlage, room_id: int) -> list[Zimmerstunde]:
+    """Die Stunden, in denen das Zimmer **nicht** belegt war.
+
+    „Nicht belegt" heisst hier: keiner der Messwerte dieser Stunde fiel in
+    einen Aufenthalt. Eine Stunde, in die ein Check-in faellt, zaehlt
+    damit als belegt — und das ist die vorsichtige Richtung: ein Befund
+    „frei und zu warm" soll nicht an der Anreisestunde haengen.
+    """
+    return [s for s in lage.stunden_von(room_id) if s.messwerte_belegt == 0]
+
+
+def belegte_stunden(lage: Datenlage, room_id: int) -> list[Zimmerstunde]:
+    return [s for s in lage.stunden_von(room_id) if s.belegt]
+
+
+def stunden_im_fenster(
+    stunden: Sequence[Zimmerstunde], *, von_uhr: int, bis_uhr: int
+) -> list[Zimmerstunde]:
+    """Die Stunden, deren **Ortszeit** im Tagesfenster liegt.
+
+    Halboffen: ``von_uhr`` gehoert dazu, ``bis_uhr`` nicht. Dieselbe
+    Lesart wie ueberall in diesem Repo (``heizung.uhrzeit``).
+    """
+    return [s for s in stunden if von_uhr <= s.ort.hour < bis_uhr]
+
+
+def freie_tage(lage: Datenlage, zimmer: Zimmer) -> int:
+    """Wie viele **ganze** Ortszeit-Tage des Fensters frei waren.
+
+    Ganze Tage und nicht Stunden: „frei seit zwei Tagen" ist die Aussage
+    der Spezifikation, und ein Zimmer, das an zwei Tagen je eine Stunde
+    frei war, ist nicht zwei Tage frei gewesen.
+    """
+    je_tag: dict[date, list[Zimmerstunde]] = {}
+    for s in lage.stunden_von(zimmer.room_id):
+        je_tag.setdefault(s.ort.date(), []).append(s)
+    return sum(1 for stunden in je_tag.values() if all(s.messwerte_belegt == 0 for s in stunden))
+
+
+def gewogenes_mittel(stunden: Sequence[Zimmerstunde]) -> Decimal | None:
+    """Mittlere Ist-Temperatur, gewogen mit der Zahl der Messwerte.
+
+    **Nicht der Mittelwert der Stundenmittel.** Eine Stunde mit zwei
+    Meldungen zaehlte darin so schwer wie eine mit sechs, und am Rand des
+    Fensters sind die Stunden immer kurz (dieselbe Rechnung wie in
+    ``services/relais_verlauf``).
+
+    ``None`` heisst „keine Stunde sagt etwas" — eine Null waere eine
+    Temperatur, die es nicht gab.
+    """
+    mit_wert = [s for s in stunden if s.ist_c is not None]
+    gewicht = sum(s.messwerte for s in mit_wert)
+    if gewicht == 0:
+        return None
+    summe = sum(((s.ist_c or Decimal(0)) * s.messwerte for s in mit_wert), Decimal(0))
+    return (summe / gewicht).quantize(Decimal("0.1"))
+
+
+def stunde_bei(lage: Datenlage, room_id: int, zeitpunkt: datetime) -> Zimmerstunde | None:
+    """Die Stunde, in die dieser Zeitpunkt faellt — oder ``None``.
+
+    ``None`` heisst „in dieser Stunde hat kein Thermostat gemeldet". Das
+    ist nicht dasselbe wie „war warm" oder „war kalt", und keine Regel
+    darf es als eines von beidem lesen.
+    """
+    return next(
+        (s for s in lage.stunden_von(room_id) if s.stunde <= zeitpunkt < s.stunde + STUNDE),
+        None,
+    )
+
+
+def stunden_zwischen(
+    lage: Datenlage, room_id: int, von: datetime, bis: datetime
+) -> list[Zimmerstunde]:
+    """Die Stunden, deren Beginn in ``[von, bis)`` liegt, in Zeitfolge."""
+    return [s for s in lage.stunden_von(room_id) if von <= s.stunde < bis]
+
+
+def gruppenname(art: str, schluessel: str) -> str:
+    """Die Gruppe, wie der Mensch sie liest."""
+    if art == "etage":
+        return "Erdgeschoss" if schluessel == "0" else f"{schluessel}. Etage"
+    if art == "himmelsrichtung":
+        return {"N": "Nordseite", "O": "Ostseite", "S": "Suedseite", "W": "Westseite"}.get(
+            schluessel, schluessel
+        )
+    return schluessel
+
+
+def uhr(wert: time) -> str:
+    """``time(8, 0)`` zu ``"08:00"`` — fuer Befundtexte."""
+    return f"{wert.hour:02d}:{wert.minute:02d}"
+
+
+def kelvin(wert: Decimal) -> str:
+    """Eine Temperaturdifferenz, wie sie im Text steht: ``"1,5 K"``."""
+    return f"{wert.quantize(Decimal('0.1'))} K".replace(".", ",")
+
+
+def grad(wert: Decimal) -> str:
+    """Ein Sollwert, wie er im Text steht: ``"21,5 Grad"``."""
+    return f"{wert.quantize(Decimal('0.1'))} Grad".replace(".", ",")
+
+
+__all__ = [
+    "STUNDE",
+    "anteil_pct",
+    "auf_schritt",
+    "belegte_stunden",
+    "dominanz_pct",
+    "freie_stunden",
+    "freie_tage",
+    "gewogenes_mittel",
+    "grad",
+    "gruppenname",
+    "ist_belegt",
+    "kelvin",
+    "median",
+    "soll_verfehlt",
+    "stunde_bei",
+    "stunden_im_fenster",
+    "stunden_zwischen",
+    "tage_in_folge",
+    "uhr",
+]

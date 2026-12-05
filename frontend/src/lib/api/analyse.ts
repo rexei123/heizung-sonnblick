@@ -293,3 +293,154 @@ export async function fetchVentile(bereich: AnalyseBereich): Promise<Ventile> {
   );
   return ventileSchema.parse(daten);
 }
+
+/* ------------------------------------------------------------------ *
+ * Auffälligkeiten (Unterreiter 5) und Tipps-Kachel
+ * ------------------------------------------------------------------ */
+
+export const vorschlagSchema = z.object({
+  text: z.string(),
+  /** `null` heißt: es gibt keine Einstellung dafür, nur einen Handgriff. */
+  ziel: z.string().nullable(),
+  /**
+   * Wertepaar „alt → neu". Beide `null`, wenn die Regel kein neues Soll
+   * nennen kann — dann zeigt die Oberfläche nur den Satz. Eine Zahl wäre
+   * erfunden.
+   */
+  alt: dezimal,
+  neu: dezimal,
+});
+
+export const auffaelligkeitSchema = z.object({
+  /** Schlüssel der **Regel** — das Wegklicken braucht ihn. */
+  regel: z.string(),
+  /** Schlüssel des **Falls**, inklusive Gruppe oder Zimmer. */
+  schluessel: z.string(),
+  nummer: z.number(),
+  titel: z.string(),
+  befund: z.string(),
+  vorschlag: vorschlagSchema,
+  kategorie: z.string(),
+  /**
+   * `gruppe` | `zimmer` | `geraet` | `haus`. Als `string` und nicht als
+   * `z.enum`: ein neuer Umfang im Backend soll die Seite nicht werfen
+   * lassen, sondern ungefiltert durchkommen. Die Anzeige liest ihn nur
+   * für die Erklärung der Schranke.
+   */
+  umfang: z.string(),
+  zimmer: z.number(),
+  zimmer_gesamt: z.number().nullable(),
+  anteil_pct: z.number().nullable(),
+  /** `null` heißt „nicht ermittelt", nicht „null Tage". */
+  tage_in_folge: z.number().nullable(),
+  /**
+   * Zimmernummern — oder Tage bei Regel 20. Zeichenketten, weil
+   * Zimmernummern im Haus keine Zahlen sind („12a").
+   */
+  betroffene: z.array(z.string()),
+  /** Je Regel andere Zahlen, deshalb eine Abbildung und keine Felder. */
+  zahlen: z.record(z.string(), z.string()),
+  weggeklickt: z.boolean(),
+  weggeklickt_am: z.string().nullable(),
+  /** Gesetzt, wenn ein weggeklickter Fall deutlich gewachsen ist. */
+  wieder_seit: z.string().nullable(),
+  tipp_faehig: z.boolean(),
+});
+
+export const wartendeRegelSchema = z.object({
+  schluessel: z.string(),
+  nummer: z.number(),
+  titel: z.string(),
+  tage_vorhanden: z.number(),
+  tage_noetig: z.number(),
+});
+
+export const auffaelligkeitenSchema = z.object({
+  von: z.string(),
+  bis: z.string(),
+  /**
+   * Das Fenster steht in der Konfiguration und ist Teil der Aussage.
+   * Deshalb hat dieser Unterreiter **keinen** Bereichs-Umschalter: „vier
+   * von sieben Tagen" heißt nichts mehr, wenn man auf dreißig zieht.
+   */
+  fenster_tage: z.number(),
+  zimmer_gesamt: z.number(),
+  /** Die Schranke **aus der Antwort**, nicht hier getippt (§5.77). */
+  min_zimmer: z.number(),
+  min_anteil_pct: dezimalPflicht,
+  auffaelligkeiten: z.array(auffaelligkeitSchema),
+  /**
+   * Regeln ohne Wetterdaten. Eigene Liste und nicht stillschweigend
+   * weggelassen: eine fehlende Regel sieht aus wie eine, die nichts
+   * gefunden hat (§5.79).
+   */
+  wartend: z.array(wartendeRegelSchema),
+  weggeklickt_gesamt: z.number(),
+});
+
+export const tippSchema = z.object({
+  regel: z.string(),
+  schluessel: z.string(),
+  nummer: z.number(),
+  titel: z.string(),
+  befund: z.string(),
+  vorschlag: vorschlagSchema,
+  kategorie: z.string(),
+  zimmer: z.number(),
+  anteil_pct: z.number().nullable(),
+  tage_in_folge: z.number().nullable(),
+});
+
+export const tippsSchema = z.object({
+  tipps: z.array(tippSchema),
+  /** Die Höchstzahl kommt aus der Antwort — die Kachel tippt keine „3". */
+  hoechstzahl: z.number(),
+  min_tage_folge: z.number(),
+});
+
+export type Vorschlag = z.infer<typeof vorschlagSchema>;
+export type Auffaelligkeit = z.infer<typeof auffaelligkeitSchema>;
+export type WartendeRegel = z.infer<typeof wartendeRegelSchema>;
+export type Auffaelligkeiten = z.infer<typeof auffaelligkeitenSchema>;
+export type Tipp = z.infer<typeof tippSchema>;
+export type Tipps = z.infer<typeof tippsSchema>;
+
+export async function fetchAuffaelligkeiten(
+  mitWeggeklickten: boolean,
+): Promise<Auffaelligkeiten> {
+  const daten = await apiClient.get<unknown>(
+    `/api/v1/analyse/auffaelligkeiten?weggeklickte=${mitWeggeklickten}`,
+  );
+  return auffaelligkeitenSchema.parse(daten);
+}
+
+/**
+ * Der Zahlenstand geht **mit**, aus der Anzeige.
+ *
+ * Nicht aus einem neuen Durchgang im Backend: zwischen Anzeige und Klick
+ * könnte eine andere Zahl entstehen, und der Mensch hätte etwas anderes
+ * weggeklickt als das, was er gesehen hat (`WegklickenRequest`).
+ */
+export async function wegklicken(fall: Auffaelligkeit): Promise<void> {
+  await apiClient.post<void>("/api/v1/analyse/auffaelligkeiten/wegklicken", {
+    regel: fall.regel,
+    schluessel: fall.schluessel,
+    zimmer: fall.zimmer,
+    anteil_pct: fall.anteil_pct,
+  });
+}
+
+/** Die Gegenrichtung. Kein 404, wenn es kein Wegklicken gab. */
+export async function zurueckholen(fall: Auffaelligkeit): Promise<void> {
+  await apiClient.post<void>("/api/v1/analyse/auffaelligkeiten/zurueckholen", {
+    regel: fall.regel,
+    schluessel: fall.schluessel,
+    zimmer: fall.zimmer,
+    anteil_pct: fall.anteil_pct,
+  });
+}
+
+export async function fetchTipps(): Promise<Tipps> {
+  const daten = await apiClient.get<unknown>("/api/v1/analyse/tipps");
+  return tippsSchema.parse(daten);
+}

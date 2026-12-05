@@ -5,14 +5,21 @@
  *
  * Der Menüpunkt hieß bis dahin „Temperaturverlauf" und zeigte eine leere
  * Seite; die Spezifikation vom 05.12.2026 macht daraus den Reiter mit
- * fünf Unterreitern. **Vier davon stehen hier** — „Haus", „Wetter und
- * Energie", „Vergleich" und „Ventile"; „Auffälligkeiten" kommt in PR-C.
- * Die Liste der Unterreiter steht deshalb an einer Stelle (`UNTERREITER`)
- * und wird dort ergänzt, nicht an drei.
+ * fünf Unterreitern. Sie stehen alle hier — „Haus", „Wetter und
+ * Energie", „Vergleich", „Ventile" und „Auffälligkeiten". Die Liste steht
+ * an einer Stelle (`UNTERREITER`) und wird dort ergänzt, nicht an drei.
  *
  * **Das Fenster gilt für alle Unterreiter.** Ein Zeitraum je Unterreiter
  * wäre die Sorte Bedienung, bei der man zweimal umschaltet und dann zwei
  * verschiedene Wochen nebeneinander vergleicht.
+ *
+ * **„Auffälligkeiten" nimmt das Fenster nicht an**, und das ist die eine
+ * Ausnahme. Seine Schwellen sind auf sieben Tage geschrieben („an vier von
+ * sieben Tagen"); mit einem Umschalter wäre es ein Regelwerk, dessen
+ * Aussagen sich mit der Ansicht ändern. Der Unterreiter nennt sein Fenster
+ * deshalb selbst, und die Knöpfe oben wirken dort nicht — sichtbar bleiben
+ * sie, weil ein Knopf, der je Reiter erscheint und verschwindet, schlechter
+ * zu bedienen ist als einer, der einmal nichts tut.
  *
  * **Die Gruppierung des Vergleichs liegt hier und nicht im Unterreiter.**
  * Aus demselben Grund: wer von „Etage" auf „Raumtyp" stellt, den Reiter
@@ -23,6 +30,7 @@
 
 import { useState } from "react";
 
+import { AnalyseAuffaelligkeiten } from "@/components/patterns/analyse-auffaelligkeiten";
 import { AnalyseHaus } from "@/components/patterns/analyse-haus";
 import { AnalyseVentile } from "@/components/patterns/analyse-ventile";
 import { AnalyseVergleich } from "@/components/patterns/analyse-vergleich";
@@ -41,6 +49,7 @@ const UNTERREITER = [
   { wert: "wetter", label: "Wetter und Energie" },
   { wert: "vergleich", label: "Vergleich" },
   { wert: "ventile", label: "Ventile" },
+  { wert: "auffaelligkeiten", label: "Auffälligkeiten" },
 ] as const;
 
 export default function AnalysePage() {
@@ -110,6 +119,12 @@ export default function AnalysePage() {
         <TabsContent value="ventile">
           <div className="bg-surface border-border rounded-lg border p-4 sm:p-6">
             <AnalyseVentile bereich={bereich} />
+          </div>
+        </TabsContent>
+        <TabsContent value="auffaelligkeiten">
+          <div className="bg-surface border-border rounded-lg border p-4 sm:p-6">
+            {/* Ohne `bereich` — siehe den Kopf dieser Datei. */}
+            <AnalyseAuffaelligkeiten />
           </div>
         </TabsContent>
       </Tabs>

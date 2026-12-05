@@ -886,6 +886,215 @@ class Settings(BaseSettings):
     #: viele Messwerte entsteht und nicht ueber einen.
     ventil_soll_anteil_pct: int = 50
 
+    # ---------------------------------------------------------------
+    # Auffaelligkeiten (Spezifikation C, 05.12.2026)
+    #
+    # **Alle** Schwellen der zwanzig Regeln stehen hier und nicht in den
+    # Regeldateien. Der Grund ist nicht Ordnungsliebe: eine Zahl in einer
+    # Regel ist eine Aussage ueber dieses Haus, die niemand findet, wenn
+    # sie nachzujustieren ist — und eine zweite Zahl dazu, die dasselbe
+    # meinte, laeuft von der ersten weg (Paragraph 5.53).
+    #
+    # ``Decimal`` dort, wo die Zahl eine physikalische Groesse oder einen
+    # Anteil an einer Messreihe beschreibt, ``int`` bei Stueckzahlen und
+    # Ventilprozenten (die melden die Geraete ganzzahlig).
+    # ---------------------------------------------------------------
+
+    #: Das Beobachtungsfenster aller Regeln in Tagen. Vorgabe 7 — die
+    #: Spezifikation. Kuerzer macht jede Regel vom Wochentag abhaengig
+    #: (Anreise-Samstag), laenger mischt eine Aenderung mit ihrer Vorzeit.
+    auffaellig_fenster_tage: int = 7
+
+    #: Wie viele Zimmer betroffen sein muessen, damit eine Gruppen-Regel
+    #: ueberhaupt meldet. Vorgabe 5.
+    #:
+    #: Die Groessen-Schranke ist **oder**-verknuepft mit
+    #: ``auffaellig_min_anteil_pct``: fuenf Zimmer sind in einem Haus
+    #: dieser Groesse ein Befund, und in einer kleinen Gruppe sind zwei
+    #: von sechs Zimmern ebenfalls einer. Regeln ueber ein einzelnes
+    #: Zimmer (4, 10, 11, 12, 13, 14, 17) nehmen sie nicht — sonst
+    #: verschwindet der Einzelfall, um den es dort geht.
+    auffaellig_min_zimmer: int = 5
+
+    #: … oder dieser Anteil **einer Gruppe**, in Prozent. Vorgabe 20.
+    auffaellig_min_anteil_pct: Decimal = Decimal("20")
+
+    #: Wie deutlich eine Richtung ueberwiegen muss, damit aus der
+    #: Auffaelligkeit ein **Vorschlag** wird, in Prozent. Vorgabe 70 — die
+    #: Spezifikation.
+    #:
+    #: Darunter bleibt die Auffaelligkeit sichtbar, aber ohne Vorschlag:
+    #: wenn die Haelfte hoch und die Haelfte runter dreht, ist der
+    #: Sollwert nicht falsch, sondern die Gaeste sind verschieden. Eine
+    #: Empfehlung waere dann eine Zahl, die aussieht wie ein Befund.
+    auffaellig_richtung_dominanz_pct: Decimal = Decimal("70")
+
+    #: In welchen Schritten ein vorgeschlagener Sollwert gerundet wird,
+    #: in Kelvin. Vorgabe 0,5 — die Spezifikation („0,5-Grad-Schritte").
+    #: Dasselbe Raster, das die Oberflaeche zum Einstellen anbietet; ein
+    #: Vorschlag von 21,3 Grad waere nicht einstellbar.
+    soll_schritt_k: Decimal = Decimal("0.5")
+
+    #: Regeln 1 bis 3: ab welchem Anteil der **belegten** Zimmer einer
+    #: Gruppe gedreht worden sein muss, in Prozent. Vorgabe 30.
+    drehung_zimmer_anteil_pct: Decimal = Decimal("30")
+
+    #: Regel 4: wie viele **verschiedene** Gaeste nacheinander ein Zimmer
+    #: hochgedreht haben muessen. Vorgabe 3.
+    #:
+    #: Verschiedene Gaeste und nicht viele Drehungen: ein Gast, der
+    #: zehnmal dreht, sagt etwas ueber diesen Gast. Drei nacheinander
+    #: sagen etwas ueber das Zimmer.
+    zimmer_gaeste_in_folge: int = 3
+
+    #: Regel 5: um welchen **Faktor** Zimmer einer Himmelsrichtung
+    #: oefter hochgedreht werden muessen als die der Gegenrichtung.
+    #: Vorgabe 2,0 — die Spezifikation („>= 2x so oft").
+    richtung_faktor: Decimal = Decimal("2.0")
+
+    #: Regel 6: unterhalb dieser Aussentemperatur gilt ein Tag als
+    #: **Frosttag**, in Grad Celsius. Vorgabe -5,0.
+    frost_grenze_c: Decimal = Decimal("-5.0")
+
+    #: Regel 6: oberhalb dieser Aussentemperatur gilt ein Tag als
+    #: **mild**, in Grad Celsius. Vorgabe 0,0. Zwischen beiden Grenzen
+    #: liegt bewusst ein Streifen, der zu keiner Seite zaehlt — ein
+    #: einziger Schnitt wuerde zwei Gruppen erzeugen, die sich an der
+    #: Grenze beruehren und dort beliebig kippen.
+    mild_grenze_c: Decimal = Decimal("0.0")
+
+    #: Regel 6: um welchen Faktor die Drehrate bei Frost ueber der bei
+    #: Milde liegen muss. Vorgabe 2,0.
+    kaelte_faktor: Decimal = Decimal("2.0")
+
+    #: Regel 7: wie lange **vor** dem Check-in der Sollwert im Median
+    #: erreicht sein darf, in Stunden. Vorgabe 2,0 — darueber gilt das
+    #: Vorheizen als zu frueh.
+    vorheiz_vorlauf_h: Decimal = Decimal("2.0")
+
+    #: Regel 8: bei welchem Anteil der Anreisen der Sollwert zur
+    #: Check-in-Zeit nicht erreicht sein darf, in Prozent. Vorgabe 30.
+    anreise_kalt_anteil_pct: Decimal = Decimal("30")
+
+    #: Regel 9: ab welcher Ventiloeffnung nach der Abreise noch geheizt
+    #: wird, in Prozent. Vorgabe 20.
+    nach_abreise_ventil_pct: int = 20
+
+    #: Regel 9: wie lange nach der Check-out-Zeit, in Stunden. Vorgabe
+    #: 2,0 — davor ist Nachlauf normal (das Zimmer wird gereinigt).
+    nach_abreise_stunden: Decimal = Decimal("2.0")
+
+    #: Regel 10: wie lange ein Zimmer frei sein muss, in Tagen.
+    #: Vorgabe 2.
+    frei_tage: int = 2
+
+    #: Regel 10: wie weit **ueber** dem Frei-Sollwert des Raumtyps ein
+    #: freies Zimmer im Mittel liegen darf, in Kelvin. Vorgabe 1,0.
+    #:
+    #: Als Abstand zum Raumtyp-Sollwert und **nicht** als feste 19 Grad:
+    #: die Spezifikation schreibt „18 + 1", und die 18 ist
+    #: ``room_type.default_t_vacant`` — pro Raumtyp verstellbar. Eine
+    #: feste Zahl hier waere eine zweite Wahrheit darueber, wie warm ein
+    #: freies Zimmer sein soll (Paragraph 5.77).
+    frei_zu_warm_delta_k: Decimal = Decimal("1.0")
+
+    #: Regel 11: ab welcher Ventiloeffnung ein freies Zimmer als
+    #: „heizt" gilt, in Prozent. Vorgabe 30.
+    frei_ventil_pct: int = 30
+
+    #: Regel 11: wie lange, in Stunden. Vorgabe 4,0.
+    frei_ventil_stunden: Decimal = Decimal("4.0")
+
+    #: Regel 12: welcher Temperatursturz als Lueften gilt, in Kelvin.
+    #: Vorgabe 1,5.
+    lueften_sturz_k: Decimal = Decimal("1.5")
+
+    #: Regel 12: das Zeitfenster der Reinigung, als Stunde der Ortszeit.
+    #: Vorgabe 10 bis 13.
+    lueften_von_uhr: int = 10
+    lueften_bis_uhr: int = 13
+
+    #: Regel 12: an wie vielen Tagen des Fensters. Vorgabe 4 von 7.
+    lueften_min_tage: int = 4
+
+    #: Regel 13: um welchen Faktor die Abkuehlrate eines Zimmers ueber
+    #: dem Median vergleichbarer Zimmer liegen muss. Vorgabe 2,0.
+    auskuehl_faktor: Decimal = Decimal("2.0")
+
+    #: Regel 15: welcher Anteil der belegten Zimmer einer Etage den
+    #: Sollwert morgens nicht erreichen muss, in Prozent. Vorgabe 50.
+    etage_morgens_anteil_pct: Decimal = Decimal("50")
+
+    #: Regel 15: bis zu welcher Stunde der Ortszeit. Vorgabe 8.
+    etage_morgens_bis_uhr: int = 8
+
+    #: Regel 16: welcher Anteil der belegten Zimmer betroffen sein muss,
+    #: in Prozent. Vorgabe 40. Der Zeitanteil je Zimmer kommt aus
+    #: ``ventil_anteil_pct``, die Ventilgrenze aus ``ventil_zu_pct``, der
+    #: Abstand zum Soll aus ``zu_warm_delta_k`` — dieselben Zahlen wie im
+    #: Unterreiter „Ventile", damit Liste und Auffaelligkeit nicht
+    #: auseinanderlaufen.
+    ventile_zu_zimmer_anteil_pct: Decimal = Decimal("40")
+
+    #: Regel 17: ab welcher Oeffnung das eine Thermostat als **offen**
+    #: gilt, in Prozent. Vorgabe 80.
+    gegenlauf_offen_pct: int = 80
+
+    #: Regel 17: bis zu welcher Oeffnung das andere als **zu** gilt, in
+    #: Prozent. Vorgabe 10.
+    gegenlauf_zu_pct: int = 10
+
+    #: Regel 17: welcher Zeitanteil, in Prozent. Vorgabe 50.
+    gegenlauf_anteil_pct: Decimal = Decimal("50")
+
+    #: Regel 18: wie viele Geraete gleichzeitig schwach sein muessen,
+    #: damit ein **Sammeltausch** lohnt. Vorgabe 5. Die Spannungsgrenze
+    #: ist ``battery_ok_min_v`` (2,9 V) — dieselbe Zahl, die das
+    #: Batterie-Abzeichen beurteilt (Paragraph 5.73).
+    batterie_sammeltausch_min: int = 5
+
+    #: Regel 19: ab welchem Einschaltanteil ein Relais als **dauernd
+    #: ein** gilt, in Prozent. Vorgabe 90.
+    relais_dauer_anteil_pct: Decimal = Decimal("90")
+
+    #: Regel 20: an wie vielen Tagen der Heizbedarf ueber der
+    #: Energiesignatur liegen muss. Vorgabe 3. Die Abweichung selbst
+    #: steht in ``signatur_ausreisser_pct``.
+    signatur_ausreisser_tage: int = 3
+
+    #: Ueber wie viele Tage die **Energiesignatur** gerechnet wird, gegen
+    #: die Regel 20 den einzelnen Tag haelt. Vorgabe 90 — dieselbe Spanne,
+    #: die das Tages-Aggregat vorhaelt (Migration 0045,
+    #: ``start_offset``).
+    #:
+    #: **Deutlich laenger als das Beobachtungsfenster**, und das ist der
+    #: Punkt: eine Gerade aus denselben sieben Tagen, gegen die diese
+    #: sieben Tage geprueft werden, ist ein Vergleich mit sich selbst. Drei
+    #: Ausreisser in einer Woche heben die Linie so weit, dass keiner mehr
+    #: einer ist.
+    signatur_fenster_tage: int = 90
+
+    #: Wegklicken: um welchen Anteil die Zahl der betroffenen Zimmer
+    #: wachsen muss, damit eine weggeklickte Auffaelligkeit **wieder**
+    #: erscheint, in Prozent. Vorgabe 50.
+    wieder_zimmer_plus_pct: Decimal = Decimal("50")
+
+    #: … oder um wie viele **Prozentpunkte** der Anteil. Vorgabe 20.
+    #:
+    #: Prozentpunkte und nicht Prozent: von 20 auf 24 Prozent ist ein
+    #: Fuenftel mehr, aber keine neue Lage. Von 20 auf 40 ist eine.
+    wieder_anteil_plus_punkte: Decimal = Decimal("20")
+
+    #: Tipps-Kachel: wie viele Tipps hoechstens erscheinen. Vorgabe 3 —
+    #: die Spezifikation. Mehr waere eine Liste, und eine Liste liest
+    #: niemand neben dem Tagesgeschaeft.
+    tipps_max: int = 3
+
+    #: Tipps-Kachel: an wie vielen Tagen **in Folge** eine
+    #: Auffaelligkeit bestehen muss, bevor sie als Tipp erscheint.
+    #: Vorgabe 3 — die Spezifikation.
+    tipps_min_tage_folge: int = 3
+
     @field_validator("platte_warn_prozent", mode="after")
     @classmethod
     def _platte_grenze_ist_ein_prozentsatz(cls, wert: int) -> int:
@@ -1275,6 +1484,38 @@ class Settings(BaseSettings):
                 f"(ist: {self.battery_critical_max_v} >= {self.battery_ok_min_v}). "
                 "Sonst gibt es keine Stufe 'schwach', und der Grenzwert selbst "
                 "waere gleichzeitig kritisch und ok."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _auffaelligkeits_grenzen_sind_geordnet(self) -> "Settings":
+        """Drei Paare, bei denen eine Verdrehung die Regel stumm umdreht.
+
+        Jedes dieser Paare teilt eine Messreihe in zwei Lager. Liegt die
+        untere Grenze ueber der oberen, bleibt kein Lager uebrig — und die
+        Regel meldet dann nicht „Fehler", sondern **nie etwas**. Ein
+        Melder, der nach einem Tippfehler in der ``.env`` schweigt, ist
+        schlimmer als keiner (Paragraph 5.79), deshalb ist das ein
+        Start-Fehler und keine Warnung.
+        """
+        if self.frost_grenze_c >= self.mild_grenze_c:
+            raise ValueError(
+                "FROST_GRENZE_C muss unter MILD_GRENZE_C liegen (ist: "
+                f"{self.frost_grenze_c} >= {self.mild_grenze_c}). Sonst gibt es "
+                "keine Frost- und keine Milde-Gruppe, und Regel 6 schweigt."
+            )
+        if self.gegenlauf_zu_pct >= self.gegenlauf_offen_pct:
+            raise ValueError(
+                "GEGENLAUF_ZU_PCT muss unter GEGENLAUF_OFFEN_PCT liegen (ist: "
+                f"{self.gegenlauf_zu_pct} >= {self.gegenlauf_offen_pct}). Sonst "
+                "waere dasselbe Ventil gleichzeitig offen und zu, und Regel 17 "
+                "meldet jedes Zimmer oder keines."
+            )
+        if self.lueften_von_uhr >= self.lueften_bis_uhr:
+            raise ValueError(
+                "LUEFTEN_VON_UHR muss vor LUEFTEN_BIS_UHR liegen (ist: "
+                f"{self.lueften_von_uhr} >= {self.lueften_bis_uhr}). Ein leeres "
+                "Fenster findet keinen Sturz, und Regel 12 schweigt."
             )
         return self
 

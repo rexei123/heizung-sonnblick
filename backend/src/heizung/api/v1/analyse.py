@@ -5,6 +5,10 @@
     GET /api/v1/analyse/wetter-energie    -> WetterEnergieRead
     GET /api/v1/analyse/vergleich         -> VergleichRead
     GET /api/v1/analyse/ventile           -> VentileRead
+    GET /api/v1/analyse/auffaelligkeiten  -> AuffaelligkeitenRead
+    POST /api/v1/analyse/auffaelligkeiten/wegklicken
+    POST /api/v1/analyse/auffaelligkeiten/zurueckholen
+    GET /api/v1/analyse/tipps             -> TippsRead (admin)
 
 Read-only, ``require_user`` (Admin und Mitarbeiter) — die Tipps-Kachel
 aus Spezifikation D ist admin-only, die Analyse selbst nicht: wer das
@@ -33,23 +37,31 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from heizung.auth.dependencies import require_user
+from heizung.auffaelligkeiten import dienst
+from heizung.auth.dependencies import require_admin, require_user
 from heizung.config import get_settings
 from heizung.db import get_session
 from heizung.models.user import User
 from heizung.rules.constants import DEFAULT_HOTEL_TIMEZONE
 from heizung.schemas.analyse import (
+    AuffaelligkeitenRead,
+    AuffaelligkeitRead,
     EnergiesignaturRead,
     HausanalyseRead,
     HaustagRead,
     SignaturpunktRead,
+    TippRead,
+    TippsRead,
     VentileRead,
     VentilzeileRead,
     VergleichRead,
     VergleichsgruppeRead,
+    VorschlagRead,
+    WartendeRegelRead,
+    WegklickenRequest,
     WetterEnergieRead,
     WetterstandRead,
     WettertagRead,
@@ -342,4 +354,183 @@ async def lies_ventile_api(
             for z in ventile.zu_warm(zeilen, schwelle_pct=schwelle)
         ],
         zu_warm_ursachen=list(ventile.ZU_WARM_URSACHEN),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Unterreiter „Auffaelligkeiten" (Spezifikation C)
+# ---------------------------------------------------------------------------
+#
+# **Kein ``range``.** Das Fenster der Auffaelligkeiten steht in der
+# Konfiguration (``auffaellig_fenster_tage``, Vorgabe 7) und ist Teil
+# ihrer Aussage: „mindestens vier von sieben Tagen" heisst nichts mehr,
+# wenn der Betrachter das Fenster auf dreissig Tage zieht. Ein
+# Umschalter waere ein Regelwerk, dessen Schwellen sich mit der Ansicht
+# aendern — und die Oberflaeche nennt das Fenster deshalb ausdruecklich.
+
+
+@router.get(
+    "/auffaelligkeiten",
+    response_model=AuffaelligkeitenRead,
+    summary="Auffaelligkeiten der letzten Tage (Unterreiter 5)",
+)
+async def lies_auffaelligkeiten_api(
+    weggeklickte: bool = Query(default=False, description="Weggeklickte mit anzeigen"),
+    _user: User = Depends(require_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AuffaelligkeitenRead:
+    """Alle zwanzig Regeln, mit ihren Entscheidungen (``auffaelligkeiten.dienst``).
+
+    Der Aufruf **committet**, obwohl er liest: beendete Faelle verlieren
+    dabei ihre Wegklick-Zeile, damit ein spaeteres Wiederauftreten ein
+    neuer Fall ist (Spezifikation). Die Begruendung steht in
+    ``dienst._vergessen``; ohne Commit waere die Aufraeumung bei jedem
+    Aufruf aufs Neue vergeblich.
+    """
+    settings = get_settings()
+    ergebnis = await dienst.lies_auffaelligkeiten(session, mit_weggeklickten=weggeklickte)
+    await session.commit()
+    return AuffaelligkeitenRead(
+        von=ergebnis.ab.date(),
+        bis=ergebnis.bis.date(),
+        fenster_tage=settings.auffaellig_fenster_tage,
+        zimmer_gesamt=ergebnis.zimmer_gesamt,
+        min_zimmer=settings.auffaellig_min_zimmer,
+        min_anteil_pct=settings.auffaellig_min_anteil_pct,
+        auffaelligkeiten=[_als_read(f) for f in ergebnis.faelle],
+        wartend=[WartendeRegelRead.model_validate(w) for w in ergebnis.wartend],
+        weggeklickt_gesamt=len([f for f in ergebnis.faelle if f.weggeklickt]),
+    )
+
+
+@router.post(
+    "/auffaelligkeiten/wegklicken",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eine Auffaelligkeit wegklicken",
+)
+async def wegklicken_api(
+    anfrage: WegklickenRequest,
+    request: Request,
+    user: User = Depends(require_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    """Wegklicken samt Zahlenstand (Audit in ``business_audit``).
+
+    ``require_user`` und nicht ``require_admin``: wer das Haus betreut,
+    darf eine Zeile als gesehen markieren. Die **Einstellung** aendert
+    das nicht — der Vorschlag bleibt ein Vorschlag, und die Kachel
+    aendert ohnehin nichts (Spezifikation D).
+    """
+    await dienst.wegklicken(
+        session,
+        regel=anfrage.regel,
+        schluessel=anfrage.schluessel,
+        zimmer=anfrage.zimmer,
+        anteil_pct=anfrage.anteil_pct,
+        user_id=user.id,
+        request_ip=request.client.host if request.client else None,
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/auffaelligkeiten/zurueckholen",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Ein Wegklicken zuruecknehmen",
+)
+async def zurueckholen_api(
+    anfrage: WegklickenRequest,
+    request: Request,
+    user: User = Depends(require_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    """Die Gegenrichtung zum Wegklicken.
+
+    Nicht in der Spezifikation und deshalb begruendet: sie verlangt einen
+    Filter, der weggeklickte Faelle zeigt. Ohne Rueckweg waere das eine
+    Sackgasse — wer versehentlich klickt, muesste warten, bis sich die
+    Zahl um die Haelfte aendert (``dienst.zuruecknehmen``).
+
+    **Kein 404**, wenn es kein Wegklicken gab: das Ziel ist erreicht —
+    der Fall ist sichtbar. Ein Fehler waere hier nur laestig.
+    """
+    await dienst.zuruecknehmen(
+        session,
+        regel=anfrage.regel,
+        schluessel=anfrage.schluessel,
+        user_id=user.id,
+        request_ip=request.client.host if request.client else None,
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/tipps",
+    response_model=TippsRead,
+    summary="Tipps-Kachel des Dashboards (Spezifikation D)",
+)
+async def lies_tipps_api(
+    _user: User = Depends(require_admin),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> TippsRead:
+    """Hoechstens drei Tipps — **admin-only**.
+
+    Ein Tipp ist ein Vorschlag, eine Einstellung des Hauses zu aendern.
+    Das ist eine Entscheidung des Betreibers; ein Mitarbeiter, der sie
+    auf dem Dashboard liest, liest einen Auftrag, den er nicht geben
+    kann. Die Liste im Reiter Analyse sieht er weiterhin.
+    """
+    settings = get_settings()
+    ergebnis = await dienst.lies_auffaelligkeiten(session)
+    await session.commit()
+    return TippsRead(
+        tipps=[
+            TippRead(
+                regel=f.befund.regel,
+                schluessel=f.befund.schluessel,
+                nummer=f.nummer,
+                titel=f.befund.titel,
+                befund=f.befund.befund,
+                vorschlag=VorschlagRead.model_validate(f.befund.vorschlag),
+                kategorie=f.befund.kategorie.value,
+                zimmer=f.befund.zimmer,
+                anteil_pct=f.befund.anteil_pct,
+                tage_in_folge=f.befund.tage_in_folge,
+            )
+            for f in dienst.tipps(ergebnis, settings=settings)
+        ],
+        hoechstzahl=settings.tipps_max,
+        min_tage_folge=settings.tipps_min_tage_folge,
+    )
+
+
+def _als_read(fall: dienst.Fall) -> AuffaelligkeitRead:
+    """Ein Fall als Antwortzeile.
+
+    Von Hand und nicht ueber ``model_validate``: der Fall ist zwei
+    Schichten tief (``Fall`` haelt ``Befund``), und ein verschachtelter
+    Schema-Baum waere eine zweite Form derselben Daten.
+    """
+    b = fall.befund
+    return AuffaelligkeitRead(
+        regel=b.regel,
+        schluessel=b.schluessel,
+        nummer=fall.nummer,
+        titel=b.titel,
+        befund=b.befund,
+        vorschlag=VorschlagRead.model_validate(b.vorschlag),
+        kategorie=b.kategorie.value,
+        umfang=b.umfang.value,
+        zimmer=b.zimmer,
+        zimmer_gesamt=b.zimmer_gesamt,
+        anteil_pct=b.anteil_pct,
+        tage_in_folge=b.tage_in_folge,
+        betroffene=list(b.betroffene),
+        zahlen=dict(b.zahlen),
+        weggeklickt=fall.weggeklickt,
+        weggeklickt_am=fall.weggeklickt_am,
+        wieder_seit=fall.wieder_seit,
+        tipp_faehig=fall.tipp_faehig,
     )

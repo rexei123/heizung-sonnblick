@@ -34,6 +34,7 @@ Leser.
 from __future__ import annotations
 
 import re
+from datetime import time
 from typing import Final
 
 #: Minuten eines Tages. Gueltig als **Ende** eines Fensters (``24:00``),
@@ -85,3 +86,30 @@ def als_text(minuten: int) -> str:
     if minuten == MINUTEN_PRO_TAG:
         return "24:00"
     return f"{minuten // 60:02d}:{minuten % 60:02d}"
+
+
+def ist_in_nachtfenster(wann: time, von: time, bis: time) -> bool:
+    """Liegt die **Ortszeit** im Nachtfenster? Faehrt ueber Mitternacht.
+
+    ``von = 22:00``, ``bis = 06:00`` heisst Nacht bei ``t >= 22:00``
+    **oder** ``t < 06:00``; ``von = 01:00``, ``bis = 05:00`` heisst Nacht
+    nur dazwischen. Halboffen wie ueberall hier: der Anfang gehoert dazu,
+    das Ende nicht.
+
+    **Hier und nicht in der Engine**, seit die Auffaelligkeiten dieselbe
+    Frage stellen (05.12.2026). Die Engine entscheidet damit, ob jetzt
+    abgesenkt wird; die Auffaelligkeiten, ob eine Gast-Drehung in der
+    Nacht lag. Zwei Antworten auf „ist das Nacht" waeren zwei
+    Nachtfenster, und das zweite laeuft beim ersten Nachjustieren weg
+    (Paragraph 5.53). Das Modul hat keine eigenen Abhaengigkeiten und
+    kann deshalb von ``rules`` **und** ``auffaelligkeiten`` gelesen
+    werden, ohne einen Ring zu bilden (Paragraph 5.46).
+
+    ``von == bis`` ist **keine** Nacht und nicht der ganze Tag: ein
+    Fenster ohne Spanne ist keine Absenkung. Dieselbe Lesart wie bisher
+    in der Engine — dort kam der Fall ueber ``von <= bis`` in den ersten
+    Zweig und ergab ``von <= t < von``, also immer falsch.
+    """
+    if von <= bis:
+        return von <= wann < bis
+    return wann >= von or wann < bis

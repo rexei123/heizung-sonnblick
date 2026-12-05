@@ -201,3 +201,138 @@ class VentileRead(BaseModel):
     #: Die Ursachen, die bei „zu warm ohne Heizen" in Frage kommen — eine
     #: Liste und keine Vermutung.
     zu_warm_ursachen: list[str]
+
+
+# ---------------------------------------------------------------------------
+# Unterreiter „Auffaelligkeiten" und Tipps-Kachel (Spezifikation C und D)
+# ---------------------------------------------------------------------------
+
+
+class VorschlagRead(BaseModel):
+    """Was zu tun waere: Ziel und Wertepaar.
+
+    ``alt`` und ``neu`` sind ``None``, wenn die Regel kein neues Soll
+    nennen kann — etwa weil eine Richtung nicht deutlich ueberwiegt oder
+    der Wert in einer Kette steht, die die Regel nicht laedt. Die
+    Oberflaeche zeigt dann nur den Satz, und das ist richtig: eine Zahl
+    waere erfunden.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    ziel: str | None
+    alt: Decimal | None
+    neu: Decimal | None
+
+
+class AuffaelligkeitRead(BaseModel):
+    """Eine Auffaelligkeit, wie der Unterreiter sie zeigt."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    #: Der Schluessel der **Regel** — die Oberflaeche braucht ihn zum
+    #: Wegklicken.
+    regel: str
+    #: Der Schluessel des **Falls**, inklusive Gruppe oder Zimmer.
+    schluessel: str
+    nummer: int
+    titel: str
+    befund: str
+    vorschlag: VorschlagRead
+    kategorie: str
+    umfang: str
+    zimmer: int
+    zimmer_gesamt: int | None
+    anteil_pct: int | None
+    tage_in_folge: int | None
+    #: Zimmernummern (oder Tage bei Regel 20) — als Zeichenketten, weil
+    #: Zimmernummern im Haus keine Zahlen sind („12a").
+    betroffene: list[str]
+    #: Die Zahlen des Befunds, als Text. Die Oberflaeche zeigt sie unter
+    #: „Zahlen"; dass sie je Regel andere sind, ist der Grund fuer eine
+    #: Abbildung und keine festen Felder.
+    zahlen: dict[str, str]
+    weggeklickt: bool
+    weggeklickt_am: datetime | None
+    #: Gesetzt, wenn der Fall weggeklickt war und wegen deutlicher
+    #: Aenderung wieder erscheint.
+    wieder_seit: datetime | None
+    #: Ob dieser Fall in die Tipps-Kachel kommen kann.
+    tipp_faehig: bool
+
+
+class WartendeRegelRead(BaseModel):
+    """Eine Regel, die auf Wetterdaten wartet („sammelt Daten")."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    schluessel: str
+    nummer: int
+    titel: str
+    tage_vorhanden: int
+    tage_noetig: int
+
+
+class AuffaelligkeitenRead(BaseModel):
+    """Unterreiter „Auffaelligkeiten"."""
+
+    von: date
+    bis: date
+    fenster_tage: int
+    zimmer_gesamt: int
+    #: Die Schranke, die eine Gruppen-Regel ueberschreiten muss — damit
+    #: die Oberflaeche sie nennen kann, statt sie zu tippen
+    #: (Paragraph 5.77).
+    min_zimmer: int
+    min_anteil_pct: Decimal
+    auffaelligkeiten: list[AuffaelligkeitRead]
+    #: Regeln, die noch keine Wetterdaten haben. Eigene Liste und nicht
+    #: stillschweigend weggelassen: eine fehlende Regel sieht aus wie
+    #: eine, die nichts gefunden hat.
+    wartend: list[WartendeRegelRead]
+    #: Wie viele Faelle weggeklickt und damit ausgeblendet sind.
+    weggeklickt_gesamt: int
+
+
+class WegklickenRequest(BaseModel):
+    """Der Zahlenstand beim Wegklicken, vom Aufrufer.
+
+    **Aus der Anzeige und nicht aus einem neuen Durchgang**: zwischen
+    Anzeige und Klick koennte eine andere Zahl entstehen, und der Mensch
+    haette etwas anderes weggeklickt als das, was er gesehen hat.
+    """
+
+    regel: str = Field(max_length=50)
+    schluessel: str = Field(max_length=160)
+    zimmer: int = Field(ge=0)
+    anteil_pct: int | None = Field(default=None, ge=0, le=100)
+
+
+class TippRead(BaseModel):
+    """Eine Zeile der Tipps-Kachel (Spezifikation D)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    regel: str
+    schluessel: str
+    nummer: int
+    titel: str
+    befund: str
+    vorschlag: VorschlagRead
+    kategorie: str
+    zimmer: int
+    anteil_pct: int | None
+    tage_in_folge: int | None
+
+
+class TippsRead(BaseModel):
+    """Die Kachel: hoechstens drei, ausgeblendet wenn keine."""
+
+    tipps: list[TippRead]
+    #: Hoechstzahl aus der Konfiguration — die Kachel schreibt „3" nicht
+    #: in ihren Text.
+    hoechstzahl: int
+    #: Wie viele Tage in Folge ein Fall bestehen muss, damit er hier
+    #: erscheint. Steht in der Antwort, weil die Kachel es erklaert.
+    min_tage_folge: int

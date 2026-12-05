@@ -1,7 +1,7 @@
 ---
 titel: Analyse
 kategorie: Die Seiten
-stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV
+stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, sammelt Daten
 rollen: alle
 stand: 2026-12-05
 route: /analyse
@@ -175,11 +175,70 @@ verschärft damit nicht nebenbei das Urteil.
 Alle Grenzen sind einstellbar, und die Texte lesen sie aus der
 Einstellung — deshalb stimmen sie auch nach einem Nachjustieren.
 
-## Was noch nicht da ist
+## Unterreiter „Auffälligkeiten"
 
-**Auffälligkeiten** — die Liste der zwanzig Regeln mit Begründung und
-Vorschlag — ist vorgesehen und kommt als eigener Unterreiter. Bis dahin
-fehlt er in der Reiterzeile, nicht als leere Seite.
+Zwanzig Regeln sehen die letzten Tage durch und melden, was auffällt.
+Jede Zeile sagt drei Dinge: **was gemessen wurde**, **wie groß es ist**
+und **was zu tun wäre** — mit Ziel und, wo die Regel einen Wert nennen
+kann, mit dem Paar „alt → neu".
+
+**Dieser Unterreiter hat keinen Zeitraum-Umschalter**, und das ist
+Absicht. Die Schwellen der Regeln sind auf das Fenster geschrieben, das
+in der Einstellung steht („an vier von sieben Tagen"); mit einem
+Umschalter wären es Aussagen, die sich mit der Ansicht ändern. Das
+Fenster steht deshalb oben im Text der Seite. Die Knöpfe oben rechts
+bleiben sichtbar und wirken hier nicht.
+
+**Die Schranke steht über der Liste.** Eine Regel, die eine **Gruppe**
+betrifft, meldet erst ab einer Mindestzahl betroffener Zimmer oder einem
+Mindestanteil der Gruppe. Beides ist einstellbar, und die Seite liest es
+aus der Einstellung. Für ein **einzelnes Zimmer**, ein **einzelnes Gerät**
+und für das **ganze Haus** gilt die Schranke nicht — sonst würde genau
+der Einzelfall verschwinden, um den es geht.
+
+**„Sammelt Daten" ist nicht „alles in Ordnung".** Zwei Regeln brauchen
+eine Wetterreihe. Solange die zu kurz ist, stehen sie in einer eigenen
+Liste unten, mit der Zahl der vorhandenen und der nötigen Tage. Sie
+werden nicht weggelassen — eine fehlende Regel sähe aus wie eine, die
+nichts gefunden hat.
+
+**Wegklicken blendet aus, es löscht nicht.** Das X an einer Zeile nimmt
+sie aus der Liste; der Knopf „Weggeklickte zeigen" holt sie zurück, und
+dort nimmt „Zurückholen" das Wegklicken wieder auf. Wer wegklickt,
+klickt den **Zahlenstand** weg, den er gesehen hat: wächst der Fall
+deutlich, erscheint er von selbst wieder, und die Zeile sagt dann, seit
+wann. Endet der Fall, verliert er seine Markierung — kommt er Wochen
+später zurück, ist er ein neuer Fall und keine alte Entscheidung.
+
+Jedes Wegklicken steht im Änderungsprotokoll, mit den Zahlen des
+Befunds. Nachvollziehbar ist damit nicht nur, **dass** jemand geklickt
+hat, sondern **was** er weggeklickt hat.
+
+**Betroffene Zimmer stehen als Nummern**, nicht als Link: die Regel nennt
+die Zimmernummer, und ein Link daraus wäre geraten. Bei der Haus-Regel
+zum Heizbedarf stehen an derselben Stelle **Tage** — die, die im
+Streubild des Unterreiters „Wetter und Energie" abgesetzt sind.
+
+**Die Seite ändert nichts.** Kein Knopf hier verstellt einen Sollwert.
+Der Vorschlag ist ein Vorschlag; umgesetzt wird er an der Stelle, die
+dafür da ist.
+
+## Die Tipps-Kachel auf dem Dashboard
+
+Dieselben Regeln, auf das Wichtigste gekürzt: höchstens ein paar
+Vorschläge, und nur solche, die seit mehreren Tagen in Folge bestehen.
+Beide Zahlen stehen in der Kachel und kommen aus der Einstellung.
+
+Die Kachel ist **nur für den Betreiber** sichtbar. Ein Tipp schlägt vor,
+eine Einstellung des **Hauses** zu ändern; das ist eine Entscheidung des
+Betreibers, und ein Mitarbeiter würde dort einen Auftrag lesen, den er
+nicht geben kann. Die Liste im Reiter Analyse sieht er weiterhin.
+
+Sie ist **keine Warnung**: nichts Rotes, kein Alarm, und sie verschwindet
+ganz, wenn es nichts zu sagen gibt. Ändern lässt sich von dort aus
+nichts — der Weg führt in den Reiter Analyse.
+
+## Was noch nicht da ist
 
 Die **Wetterprognose** wird seit dem 05.12.2026 aufgezeichnet, aber noch
 nicht angezeigt: sie ist die Grundlage für die wettergeführte Steuerung,

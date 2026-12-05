@@ -17,6 +17,7 @@ import type { Route } from "next";
 import Link from "next/link";
 
 import { KpiCard, type KpiTone } from "@/components/patterns/kpi-card";
+import { TippsKachel } from "@/components/patterns/tipps-kachel";
 import { useAuth } from "@/contexts/auth-context";
 import { useDashboardKpi } from "@/lib/api/hooks-dashboard";
 import { useOccupancyImportLog } from "@/lib/api/hooks-occupancy-import";
@@ -537,6 +538,13 @@ export default function Home() {
           )}
         </Link>
       </div>
+
+      {/* **Unter dem Kachel-Raster und nicht darin.** Eine Kachel, die je
+          nach Rolle und Datenlage fehlt, würde im Raster eine Lücke
+          hinterlassen und die Reihenfolge der übrigen verschieben. Sie
+          blendet sich selbst aus (Rolle, leer, Abruf gescheitert) —
+          deshalb steht hier keine Bedingung. */}
+      <TippsKachel />
     </div>
   );
 }
