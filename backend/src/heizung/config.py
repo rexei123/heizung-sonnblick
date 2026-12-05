@@ -759,6 +759,133 @@ class Settings(BaseSettings):
     #: Zustand wach, ohne den Posteingang zu fuellen.
     platte_wiederholung_h: int = 24
 
+    # --- Wetter und Analyse (05.12.2026) ---------------------------------
+    #
+    # **Der Hotelstandort steht hier und nicht in ``global_config``.** Er
+    # ist eine Eigenschaft des Hauses, kein Regel-Parameter: niemand
+    # verstellt ihn im Betrieb, und ein Feld in der Oberflaeche, das
+    # einmal im Leben einer Anlage gesetzt wird, ist eine Einladung zum
+    # Vertippen. Dieselbe Abwaegung wie bei den Batterie-Grenzen
+    # (AE-73): verstellbar ja, aber in den Settings.
+    #
+    # Kaprun, Salzburg. Der Wert speist **nur** den Prognosepunkt des
+    # NWP-Modells (1-km-Raster); die Messwerte kommen von Stationen, die
+    # ihre eigenen Koordinaten haben.
+    hotel_lat: Decimal = Decimal("47.2700")
+    hotel_lon: Decimal = Decimal("12.7570")
+
+    #: Die TAWES-Station fuer Temperatur, Feuchte, Wind und Sonnenschein.
+    #: ``11144`` ist Zell am See — rund 3 km vom Haus, und von den
+    #: erreichbaren Stationen die naechste (Befund vom 05.12.2026,
+    #: Statuseintrag). Als Zeichenkette, weil die API sie so fuehrt.
+    wetter_station_id: str = "11144"
+
+    #: Die Station fuer die **Globalstrahlung**, und sie ist eine andere.
+    #: ``11144`` liefert dafuer ausschliesslich ``null`` (gemessen am
+    #: 05.12.2026 ueber eine Stunde: sieben von sieben Werten leer);
+    #: ``11073`` (Mittersill, rund 20 km) liefert Zahlen. Leer lassen
+    #: schaltet die zweite Abfrage ab — dann bleibt die Strahlung leer,
+    #: und die Oberflaeche sagt das.
+    wetter_strahlung_station_id: str = "11073"
+
+    #: Wie weit jeder Messwert-Lauf zurueckgreift. Sechs Stunden: der Lauf
+    #: holt damit bei jedem Durchgang die Luecken der letzten sechs
+    #: Stunden mit, ohne eine eigene Nachlade-Logik zu brauchen (``ON
+    #: CONFLICT DO NOTHING`` macht den Lauf wiederholbar). Ein Ausfall
+    #: der Quelle von bis zu sechs Stunden heilt damit von selbst.
+    wetter_rueckblick_h: int = 6
+
+    #: Wie viele **Tage** mit Messwerten vorliegen muessen, bevor die
+    #: Regeln mit „braucht Wetter" (Nummer 6 und 20 der Spezifikation)
+    #: ueberhaupt urteilen. Darunter zeigt die Oberflaeche „sammelt
+    #: Daten" statt einer Zahl — eine Energiesignatur aus drei Tagen ist
+    #: keine Signatur, sondern eine Linie durch drei Punkte.
+    wetter_min_tage: int = 14
+
+    #: Toleranz der Komfortquote in Kelvin: als „Soll gehalten" zaehlt
+    #: eine Messung, deren Ist nicht mehr als dieser Wert **unter** dem
+    #: Sollwert liegt. Vorgabe 0,5 — die Spezifikation vom 05.12.2026.
+    #:
+    #: Steht hier und **nicht** im continuous aggregate: eine Schwelle in
+    #: einer materialisierten Sicht laesst sich nicht nachjustieren, ohne
+    #: die Sicht neu zu bauen (Migration 0045, Docstring).
+    komfort_toleranz_k: Decimal = Decimal("0.5")
+
+    #: Heizgradtage nach oesterreichischer Definition, HGT 20/12: ein Tag
+    #: zaehlt als Heiztag, wenn das **Tagesmittel** der Aussentemperatur
+    #: unter der Heizgrenze liegt; sein Beitrag ist die Differenz zur
+    #: Norm-Raumtemperatur. Quellen im RUNBOOK (Paragraph 10bo) —
+    #: OENORM B 8135 und der Energiebericht der Stadt Wien.
+    #:
+    #: **Nicht 15 Grad.** Die deutsche VDI 2067 nimmt 15; wer die Zahl
+    #: „korrigiert", rechnet eine andere Groesse aus und vergleicht sie
+    #: dann mit oesterreichischen Reihen.
+    heizgrenze_c: Decimal = Decimal("12.0")
+    raumtemperatur_norm_c: Decimal = Decimal("20.0")
+
+    #: Das Melde-Intervall der Thermostate in Minuten, als Dauer je
+    #: Messung fuer den Heizbedarf-Index. Zehn Minuten ist der Takt der
+    #: Vicki; der Index ist damit „Ventilprozent mal zehn Minuten",
+    #: summiert. **Ein Vergleichswert, keine Energie** — die Einheit
+    #: heisst „Ventilstunden-Prozent" und nie kWh.
+    index_melde_intervall_min: int = 10
+
+    #: Ab welcher Abweichung von der Energiesignatur ein Tag als
+    #: **Ausreisser** gilt, in Prozent des erwarteten Werts. Vorgabe 20 —
+    #: die Spezifikation vom 05.12.2026 (Regel 20: „Tageswert groesser
+    #: Energiesignatur + 20 Prozent").
+    #:
+    #: Dieselbe Zahl beschriftet den Punkt im Diagramm (Unterreiter
+    #: „Wetter und Energie") **und** entscheidet die Auffaelligkeit. Zwei
+    #: Zahlen waeren ein Diagramm, in dem ein Punkt unauffaellig aussieht,
+    #: obwohl die Liste ihn meldet (Paragraph 5.53).
+    signatur_ausreisser_pct: Decimal = Decimal("20.0")
+
+    # ---------------------------------------------------------------
+    # Ventile (Spezifikation B4; dieselben Zahlen entscheiden spaeter
+    # die Auffaelligkeiten 14 und 16)
+    # ---------------------------------------------------------------
+
+    #: Ab welcher Oeffnung ein Ventil als **am Limit** gilt, in Prozent.
+    #: Vorgabe 90 — die Spezifikation vom 05.12.2026.
+    ventil_limit_pct: int = 90
+
+    #: Bis zu welcher Oeffnung ein Ventil als **zu** gilt, in Prozent.
+    #: Vorgabe 5 und nicht 0: die Vicki meldet in Ruhe gelegentlich 1 bis
+    #: 3 Prozent, und ein Grenzwert von 0 wuerde genau die Zimmer
+    #: uebersehen, um die es geht.
+    ventil_zu_pct: int = 5
+
+    #: Wie weit **ueber** dem Soll ein Zimmer liegen muss, damit „zu warm
+    #: ohne Heizen" zutrifft. Vorgabe 1,0 K.
+    #:
+    #: Nicht dieselbe Zahl wie ``komfort_toleranz_k``: die toleriert nach
+    #: **unten** (Komfort), diese misst nach **oben** (Verschwendung).
+    #: Eine gemeinsame Zahl waere bequem und wuerde beim ersten
+    #: Nachjustieren die jeweils andere Aussage mitverschieben.
+    zu_warm_delta_k: Decimal = Decimal("1.0")
+
+    #: Welcher **Zeitanteil** die Bedingung erfuellen muss, damit ein
+    #: Geraet in einer der zwei Listen steht, in Prozent. Vorgabe 50 —
+    #: die Spezifikation (Regel 14 und 16).
+    ventil_anteil_pct: int = 50
+
+    #: Ab welchem Anteil der Messwerte **am Limit** das Soll als dort
+    #: erreicht gilt, in Prozent. Vorgabe 50.
+    #:
+    #: **Eine eigene Zahl und nicht ``ventil_anteil_pct``**, obwohl beide
+    #: bei 50 beginnen. Die eine entscheidet, ob ein Geraet in der Liste
+    #: **steht**, die andere, wie es dort **beurteilt** wird. Ein Haus,
+    #: das die Liste kuerzer haben will, dreht die erste hoch — und wuerde
+    #: mit einer gemeinsamen Zahl stillschweigend auch das Urteil
+    #: verschaerfen, ohne es zu merken (Paragraph 5.77: zwei Aussagen an
+    #: einem Schalter).
+    #:
+    #: Die Spezifikation nennt diese Schwelle nicht; sie nennt nur „Soll
+    #: erreicht ja/nein". Ein Anteil ist noetig, weil das Urteil ueber
+    #: viele Messwerte entsteht und nicht ueber einen.
+    ventil_soll_anteil_pct: int = 50
+
     @field_validator("platte_warn_prozent", mode="after")
     @classmethod
     def _platte_grenze_ist_ein_prozentsatz(cls, wert: int) -> int:

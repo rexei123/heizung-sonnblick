@@ -38,6 +38,10 @@ from heizung.models.season import Season
 from heizung.models.sensor_reading import SensorReading
 from heizung.models.tagesplan import TagesplanFenster
 from heizung.models.user import User
+from heizung.models.weather import (
+    WeatherForecast,
+    WeatherObservation,
+)
 
 __all__ = [
     "BusinessAudit",
@@ -70,6 +74,8 @@ __all__ = [
     "SensorReading",
     "TagesplanFenster",
     "User",
+    "WeatherForecast",
+    "WeatherObservation",
     "UserRole",
     "WatchdogStrategy",
 ]
