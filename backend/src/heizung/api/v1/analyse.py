@@ -3,6 +3,8 @@
     GET /api/v1/analyse/haus              -> HausanalyseRead
     GET /api/v1/analyse/haus.csv          -> text/csv
     GET /api/v1/analyse/wetter-energie    -> WetterEnergieRead
+    GET /api/v1/analyse/vergleich         -> VergleichRead
+    GET /api/v1/analyse/ventile           -> VentileRead
 
 Read-only, ``require_user`` (Admin und Mitarbeiter) — die Tipps-Kachel
 aus Spezifikation D ist admin-only, die Analyse selbst nicht: wer das
@@ -44,11 +46,15 @@ from heizung.schemas.analyse import (
     HausanalyseRead,
     HaustagRead,
     SignaturpunktRead,
+    VentileRead,
+    VentilzeileRead,
+    VergleichRead,
+    VergleichsgruppeRead,
     WetterEnergieRead,
     WetterstandRead,
     WettertagRead,
 )
-from heizung.services import geosphere, hausanalyse, wetter
+from heizung.services import geosphere, hausanalyse, ventile, vergleich, wetter
 
 router = APIRouter(prefix="/analyse", tags=["analyse"])
 
@@ -261,4 +267,79 @@ async def lies_wetter_energie(
             if signatur is not None
             else None
         ),
+    )
+
+
+@router.get(
+    "/vergleich",
+    response_model=VergleichRead,
+    summary="Vergleich nach Etage, Himmelsrichtung oder Raumtyp",
+)
+async def lies_vergleich_api(
+    gruppierung: vergleich.Gruppierung = Query(default=vergleich.Gruppierung.ETAGE),  # noqa: B008
+    bereich: Bereich = BereichQuery,
+    _user: User = Depends(require_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> VergleichRead:
+    """Gruppen unter **gleichen Bedingungen**.
+
+    Der Vorbehalt steht als Satz in der Antwort (``bedingung``) und nicht
+    in der Oberflaeche: er gehoert zur Zahl, und eine getippte Fussnote
+    laeuft von ihr weg, sobald sich die Bedingung aendert.
+    """
+    ab, bis = _fenster(bereich)
+    gruppen = await vergleich.lies_vergleich(session, gruppierung=gruppierung, ab=ab, bis=bis)
+    return VergleichRead(
+        bereich=bereich,
+        von=ab.date(),
+        bis=(bis - timedelta(days=1)).date(),
+        gruppierung=gruppierung.value,
+        index_einheit=hausanalyse.INDEX_EINHEIT,
+        bedingung=(
+            "Nur Messwerte aus belegten Zimmern, alle Gruppen im selben Zeitraum "
+            "und damit beim selben Wetter. Heizbedarf je Zimmer mit Daten."
+        ),
+        gruppen=[VergleichsgruppeRead.model_validate(g) for g in gruppen],
+    )
+
+
+@router.get(
+    "/ventile",
+    response_model=VentileRead,
+    summary="Ventil-Listen: am Limit und zu warm ohne Heizen",
+)
+async def lies_ventile_api(
+    bereich: Bereich = BereichQuery,
+    _user: User = Depends(require_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> VentileRead:
+    """Zwei Listen aus **einer** Abfrage.
+
+    Die Schwellen gehen mit in die Antwort: die Oberflaeche beschriftet
+    damit ihre Spalten („>= 90 % offen") statt die Zahlen zu tippen. Eine
+    getippte Schwelle ist nach dem ersten Nachjustieren falsch, und zwar
+    genau dort, wo sie erklaeren soll (Paragraph 5.77).
+    """
+    settings = get_settings()
+    ab, bis = _fenster(bereich)
+    zeilen = await ventile.lies_ventile(session, ab=ab, bis=bis)
+    schwelle = settings.ventil_anteil_pct
+    return VentileRead(
+        bereich=bereich,
+        von=ab.date(),
+        bis=(bis - timedelta(days=1)).date(),
+        schwelle_anteil_pct=schwelle,
+        schwelle_soll_pct=settings.ventil_soll_anteil_pct,
+        limit_pct=settings.ventil_limit_pct,
+        zu_pct=settings.ventil_zu_pct,
+        zu_warm_delta_k=settings.zu_warm_delta_k,
+        am_limit=[
+            VentilzeileRead.model_validate(z)
+            for z in ventile.am_limit(zeilen, schwelle_pct=schwelle)
+        ],
+        zu_warm=[
+            VentilzeileRead.model_validate(z)
+            for z in ventile.zu_warm(zeilen, schwelle_pct=schwelle)
+        ],
+        zu_warm_ursachen=list(ventile.ZU_WARM_URSACHEN),
     )

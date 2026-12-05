@@ -1,7 +1,7 @@
 ---
 titel: Analyse
 kategorie: Die Seiten
-stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Verlauf, Historie, CSV
+stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV
 rollen: alle
 stand: 2026-12-05
 route: /analyse
@@ -89,12 +89,97 @@ gibt es keine Signatur — eine Gerade durch drei Punkte ist keine
 Aussage. Der Kasten oben sagt dann, wie viele Tage noch fehlen. Dasselbe
 Gate gilt für die wetterabhängigen Auffälligkeiten.
 
+## Unterreiter „Vergleich"
+
+Dieselbe Frage dreimal: **Etage**, **Himmelsrichtung**, **Raumtyp**. Die
+Knöpfe oben rechts schalten um; die Auswahl bleibt, wenn Sie den Reiter
+wechseln und zurückkommen.
+
+**Verglichen wird nur, was belegt war** — und immer im selben Zeitraum,
+also beim selben Wetter. Der Satz dazu steht über der Tabelle, weil er
+zur Zahl gehört: ein freies Zimmer auf 18 °C würde eine Etage sonst
+sparsam aussehen lassen, ohne dass dort jemand sparsam geheizt hat.
+
+**Heizbedarf je Zimmer, nicht als Summe.** Sonst hätte die Etage mit den
+meisten Zimmern immer den höchsten Wert, und der Vergleich würde die
+Größe der Gruppe messen. Gerechnet wird je Zimmer **mit Daten** — die
+Zahl steht in der Spalte „Zimmer" in Klammern.
+
+**Die Himmelsrichtungen sind zu vieren zusammengefasst**: Nord und
+Nordost zu **Nord**, Ost und Südost zu **Ost**, Süd und Südwest zu
+**Süd**, West und Nordwest zu **West**. Acht Gruppen mit je zwei Zimmern
+ergeben keinen Vergleich.
+
+### Die drei Spalten für die Gäste
+
+- **Gast dreht hoch** — der Gast hat am Drehring einen Wert gewählt, der
+  **über** dem lag, den die Steuerung in diesem Moment gesetzt hatte.
+  Viele davon in einer Gruppe heißen: dort ist es zu kalt.
+- **Gast dreht runter** — das Gegenteil.
+- **ohne Richtung** — es war nicht auffindbar, was die Steuerung damals
+  gesetzt hatte. Diese Drehungen werden **nicht** geraten; sie stehen in
+  einer eigenen Spalte.
+
+Entscheidend ist der Vergleich mit dem **damaligen** Sollwert, nicht mit
+der Komforttemperatur: war nachts abgesenkt, ist eine Drehung auf 20 °C
+ein „hoch", auch wenn 20 unter der Komforttemperatur liegt.
+
+Was die Rezeption über die Oberfläche setzt, zählt hier **nicht** mit.
+Das ist kein Hinweis auf ein kaltes Zimmer, sondern unser eigener
+Eingriff.
+
+## Unterreiter „Ventile"
+
+Zwei Listen, zwei verschiedene Fragen. Beide sind sortierbar — ein Klick
+auf den Spaltenkopf.
+
+**Am Limit.** Das Ventil stand lange ganz offen. Die Spalte „Soll am
+Limit" trennt die zwei Fälle:
+
+- **ja** — der Heizkörper ist knapp bemessen, aber das Zimmer hält seine
+  Temperatur. Eine Beobachtung, kein Auftrag.
+- **nein** — jetzt ist es ein Befund: entlüften, Heizkörper oder Vorlauf
+  prüfen.
+
+Beurteilt wird das **an den Messwerten am Limit**, nicht am Tagesmittel.
+Ein Zimmer, das nachts abgesenkt sein Soll hält und tagsüber am Anschlag
+scheitert, steht deshalb als „nein" da — und das ist richtig.
+
+Ein **„–"** heißt: war nie am Limit. Das ist kein verfehltes Soll.
+
+**Zu warm ohne Heizen.** Das Ventil ist zu und das Zimmer ist trotzdem
+wärmer als sein Sollwert. Die Wärme kommt von woanders, und **woher,
+sagen die Daten nicht**. In Frage kommen vier Dinge: Sonne,
+Nachbarwärme, eine Steigleitung in der Wand, ein Ventil, das nicht
+schließt. Die Liste nennt alle vier und wählt keines aus — das sieht man
+im Zimmer.
+
+> Hier wird **nicht** auf Belegung gefiltert, anders als im Vergleich:
+> ein Ventil am Anschlag ist auch in einem leeren Zimmer ein Befund. Wie
+> viele Messwerte aus belegter Zeit stammen, steht in der Spalte
+> „Messwerte" in Klammern.
+
+**Je Gerät, nicht je Zone.** Eine Zone mit zwei Thermostaten hat zwei
+Heizkörper; ein Mittelwert würde den einen hinter dem anderen
+verstecken. Zimmer und Zone stehen in jeder Zeile, und das Zimmer ist
+ein Link.
+
+Die Grenzen stehen über jeder Liste: ab wann „offen", ab wann „zu", ab
+wie viel Grad „zu warm", ab welchem Zeitanteil eine Zeile überhaupt in
+der Liste steht, und ab welchem Anteil das Soll am Limit als gehalten
+gilt. Die letzten zwei sind **zwei** Zahlen, auch wenn beide bei 50 %
+beginnen: die eine entscheidet, ob ein Gerät in der Liste steht, die
+andere, wie es dort beurteilt wird. Wer die Liste kürzer haben will,
+verschärft damit nicht nebenbei das Urteil.
+
+Alle Grenzen sind einstellbar, und die Texte lesen sie aus der
+Einstellung — deshalb stimmen sie auch nach einem Nachjustieren.
+
 ## Was noch nicht da ist
 
-**Vergleich** (nach Etage, Himmelsrichtung, Raumtyp), **Ventile** (am
-Limit, zu warm ohne Heizen) und **Auffälligkeiten** sind vorgesehen und
-kommen als eigene Unterreiter. Bis dahin fehlen sie in der Reiterzeile —
-nicht als leere Seite.
+**Auffälligkeiten** — die Liste der zwanzig Regeln mit Begründung und
+Vorschlag — ist vorgesehen und kommt als eigener Unterreiter. Bis dahin
+fehlt er in der Reiterzeile, nicht als leere Seite.
 
 Die **Wetterprognose** wird seit dem 05.12.2026 aufgezeichnet, aber noch
 nicht angezeigt: sie ist die Grundlage für die wettergeführte Steuerung,
