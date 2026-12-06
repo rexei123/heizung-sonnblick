@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import tage_in_folge
 from heizung.config import get_settings
@@ -85,6 +85,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     "ueberhaupt erreicht (Unterreiter Ventile)."
                 ),
                 ziel="Sollwert bei Frost",
+                ziel_art=ZielArt.TEMPERATUREN,
             ),
             kategorie=Kategorie.KOMFORT,
             umfang=Umfang.GRUPPE,

@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage, Zimmerstunde
 from heizung.auffaelligkeiten.helfer import STUNDE, kelvin, stunden_im_fenster, tage_in_folge
 from heizung.config import get_settings
@@ -66,6 +66,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "eine hoehere Vorlauftemperatur."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zimmer.room_id,
                 ),
                 kategorie=Kategorie.SPAREN,
                 umfang=Umfang.ZIMMER,

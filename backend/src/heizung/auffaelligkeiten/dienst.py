@@ -58,6 +58,27 @@ OHNE_SCHRANKE = (Umfang.ZIMMER, Umfang.GERAET, Umfang.HAUS)
 
 
 @dataclass(frozen=True, slots=True)
+class Betroffen:
+    """Ein Eintrag der Liste „betroffene" — Anzeige und Kennung.
+
+    Angezeigt wird immer ``text``: die **Zimmernummer**, so wie sie im
+    Haus an der Tuer steht („12a"). Eine ``room_id`` in der Anzeige waere
+    eine Zahl, die niemand kennt.
+
+    ``room_id`` ist dafuer da, dass die Oberflaeche einen Link bauen kann,
+    ohne die Nummer zu zerlegen oder eine Zimmerliste nachzuladen. ``None``
+    heisst: zu diesem Eintrag gibt es kein Zimmer — entweder weil er keines
+    meint (Regel 20 nennt Tage) oder weil die Nummer in der Zimmerliste
+    des Fensters nicht vorkommt. Dann steht der Text da, ohne Link; ein
+    Link ins Nichts waere schlimmer (Paragraph 5.16: ein Pfad wird
+    zusammengesetzt, nicht geraten).
+    """
+
+    text: str
+    room_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Fall:
     """Ein Befund mit allem, was die Oberflaeche ueber ihn wissen muss."""
 
@@ -65,6 +86,11 @@ class Fall:
     nummer: int
     braucht_wetter: bool
     tipp_faehig: bool
+    #: Die betroffenen Zimmer mit ihrer Kennung — aufgeloest im Dienst und
+    #: nicht in der Regel. Die Zuordnung Nummer zu Kennung steht in der
+    #: Datenlage, also genau einmal (Paragraph 5.53); zwanzig Regeln, die
+    #: sie je mitfuehren, waeren zwanzig Gelegenheiten, sie zu verlieren.
+    betroffene: tuple[Betroffen, ...] = ()
     weggeklickt_am: datetime | None = None
     #: Gesetzt, wenn der Fall weggeklickt **war** und wegen deutlicher
     #: Aenderung wieder erscheint. Die Oberflaeche sagt das — sonst steht
@@ -123,6 +149,11 @@ async def lies_auffaelligkeiten(
     settings = get_settings()
     lage = await lade_datenlage(session, jetzt=jetzt)
     weggeklickt = await _weggeklickte(session)
+    #: Nummer zu Kennung, einmal fuer alle Regeln. Zimmernummern sind in
+    #: der Datenbank eindeutig; stolpert eine Zuordnung doch, gewinnt die
+    #: erste — und der Fall bekommt einen Link zu viel, nicht einen
+    #: falschen Befund.
+    nummern = {z.nummer: z.room_id for z in lage.zimmer}
 
     faelle: list[Fall] = []
     wartend: list[WartendeRegel] = []
@@ -151,6 +182,7 @@ async def lies_auffaelligkeiten(
                 nummer=regel.nummer,
                 braucht_wetter=regel.braucht_wetter,
                 tipp_faehig=tipp_faehig(regel),
+                betroffene=_betroffene(befund, regel, nummern),
                 weggeklickt_am=None if alt is None else alt.weggeklickt_am,
                 wieder_seit=lage.bis if wieder else None,
             )
@@ -168,6 +200,22 @@ async def lies_auffaelligkeiten(
         ab=lage.ab,
         bis=lage.bis,
         zimmer_gesamt=lage.zimmer_gesamt,
+    )
+
+
+def _betroffene(befund: Befund, regel: Regel, nummern: dict[str, int]) -> tuple[Betroffen, ...]:
+    """Die Liste ``betroffene`` mit Kennungen versehen, wo es welche gibt.
+
+    Gefragt wird die **Regel**, nicht der Text: ``betroffene_sind_zimmer``
+    sagt, ob die Eintraege Zimmernummern sind. Jeden Eintrag einfach gegen
+    die Zimmerliste zu halten waere bequemer und falsch — Regel 20 nennt
+    Tage, und ein Zimmer mit der Nummer „05.12." bekaeme damit einen Link,
+    von dem im Befund nie die Rede war.
+    """
+    if not regel.betroffene_sind_zimmer:
+        return tuple(Betroffen(text=eintrag) for eintrag in befund.betroffene)
+    return tuple(
+        Betroffen(text=eintrag, room_id=nummern.get(eintrag)) for eintrag in befund.betroffene
     )
 
 
@@ -384,11 +432,20 @@ async def zuruecknehmen(
         target_type="auffaelligkeit",
         target_id=zeile_id,
         old_value=stand,
-        # **Nicht ``None``**: ``business_audit.new_value`` ist
-        # ``NOT NULL`` (Migration 0014). Ein ``None`` hier waere eine
-        # Verletzung, die erst beim Commit auffaellt — also im
-        # Endpoint, nicht im Dienst. Der neue Zustand ist ohnehin eine
-        # Aussage und keine Leere: der Fall ist wieder sichtbar.
+        # **Nicht ``None``**, und der Grund ist fachlich, nicht
+        # technisch: der neue Zustand ist eine Aussage und keine Leere
+        # — der Fall ist wieder sichtbar.
+        #
+        # Hier stand bis zum 06.12.2026, ein ``None`` sei eine
+        # Verletzung von ``NOT NULL`` (Migration 0014) und faellt beim
+        # Commit. **Das ist falsch.** Die Spalte ist ``JSONB``, und
+        # SQLAlchemy schreibt Python-``None`` dort als **JSON-null**
+        # (``JSON.none_as_null`` ist standardmaessig ``False``) — die
+        # Bedingung ist also erfuellt. Gemessen gegen die Testdatenbank
+        # am 06.12.2026: ``new_value IS NULL`` ist ``false``,
+        # ``jsonb_typeof(new_value)`` ist ``'null'``. Eine plausible
+        # Kausalkette ist kein Befund (Paragraph 5.68), und ein falscher
+        # Vermerk ueber eine Zusicherung ist selbst einer (5.77).
         new_value={"regel": regel, "fall": schluessel, "weggeklickt": False},
         request_ip=request_ip,
     )

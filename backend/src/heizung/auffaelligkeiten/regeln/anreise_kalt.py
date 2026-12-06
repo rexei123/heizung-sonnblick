@@ -22,7 +22,7 @@ ist Regel 14 (Ventil am Limit) die naechste Zeile, die man liest.
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import anteil_pct, soll_verfehlt, stunde_bei, tage_in_folge
 from heizung.config import get_settings
@@ -76,6 +76,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     "Antwort."
                 ),
                 ziel="Vorheizen vor Check-in",
+                ziel_art=ZielArt.ZEITEN,
             ),
             kategorie=Kategorie.KOMFORT,
             umfang=Umfang.GRUPPE,

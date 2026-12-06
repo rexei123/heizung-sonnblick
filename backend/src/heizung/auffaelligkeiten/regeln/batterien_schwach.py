@@ -21,7 +21,7 @@ Sammeltausch mit Geraeten zu begruenden, von denen man nichts weiss.
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.config import get_settings
 
@@ -57,6 +57,9 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     "Stunden Funkstille sofort, sonst beim naechsten Rundgang."
                 ),
                 ziel="Batterietausch",
+                # Die Liste und nicht ein Geraet: der Vorschlag ist
+                # der Sammelgang, nicht der einzelne Tausch.
+                ziel_art=ZielArt.GERAETE,
             ),
             kategorie=Kategorie.TECHNIK,
             umfang=Umfang.GERAET,

@@ -21,7 +21,7 @@ warum das Feld drei Werte hat.
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.config import get_settings
 from heizung.services import ventile as ventile_dienst
@@ -54,6 +54,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "ist schon offen."
                     ),
                     ziel=f"Heizkoerper Zimmer {zeile.zimmer}",
+                    ziel_art=ZielArt.GERAET,
+                    ziel_id=zeile.device_id,
                 ),
                 kategorie=Kategorie.TECHNIK,
                 umfang=Umfang.GERAET,

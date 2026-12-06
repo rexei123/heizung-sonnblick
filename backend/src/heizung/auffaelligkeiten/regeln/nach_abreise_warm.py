@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import STUNDE, ist_belegt, stunden_zwischen, tage_in_folge
 from heizung.config import get_settings
@@ -74,6 +74,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "Uebersteuerung, hat das Geraet den Befehl bestaetigt."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zimmer.room_id,
                 ),
                 kategorie=Kategorie.SPAREN,
                 umfang=Umfang.ZIMMER,

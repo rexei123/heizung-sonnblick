@@ -309,6 +309,31 @@ export const vorschlagSchema = z.object({
    */
   alt: dezimal,
   neu: dezimal,
+  /**
+   * Welche Seite der Knopf „Einstellung öffnen" öffnet, als Marke.
+   * `null` heißt **kein Knopf** — und das ist die ehrliche Antwort für
+   * die Vorschläge, die keine Einstellung meinen (Heizkurve am Kessel,
+   * Vorlauf eines Strangs, ein Blick ins Diagramm).
+   *
+   * `string` und nicht `z.enum`: eine neue Marke im Backend soll diese
+   * Seite nicht werfen lassen. `zielPfad` kennt sie dann nicht und gibt
+   * `null` zurück — kein Knopf statt kein Reiter.
+   */
+  ziel_art: z.string().nullable(),
+  /** Kennung zur Marke, wo sie eine braucht (`room_id`, `device_id`). */
+  ziel_id: z.number().nullable(),
+});
+
+/** Ein Eintrag der Liste „betroffene": Anzeige und, wo es eine gibt, Kennung. */
+export const betroffenSchema = z.object({
+  /** Die Zimmernummer, wie sie an der Tür steht — das wird angezeigt. */
+  text: z.string(),
+  /**
+   * `null` heißt „kein Zimmer dahinter": bei Regel 20 sind die Einträge
+   * **Tage**, und ein umbenanntes Zimmer hat seine alte Nummer nicht
+   * mehr. Dann steht der Text ohne Link da (§5.16).
+   */
+  room_id: z.number().nullable(),
 });
 
 export const auffaelligkeitSchema = z.object({
@@ -334,10 +359,11 @@ export const auffaelligkeitSchema = z.object({
   /** `null` heißt „nicht ermittelt", nicht „null Tage". */
   tage_in_folge: z.number().nullable(),
   /**
-   * Zimmernummern — oder Tage bei Regel 20. Zeichenketten, weil
-   * Zimmernummern im Haus keine Zahlen sind („12a").
+   * Zimmernummern — oder Tage bei Regel 20. Die **Anzeige** ist die
+   * Nummer („12a" ist keine Kennung), die `room_id` daneben macht sie
+   * zum Link.
    */
-  betroffene: z.array(z.string()),
+  betroffene: z.array(betroffenSchema),
   /** Je Regel andere Zahlen, deshalb eine Abbildung und keine Felder. */
   zahlen: z.record(z.string(), z.string()),
   weggeklickt: z.boolean(),
@@ -399,6 +425,7 @@ export const tippsSchema = z.object({
 });
 
 export type Vorschlag = z.infer<typeof vorschlagSchema>;
+export type Betroffen = z.infer<typeof betroffenSchema>;
 export type Auffaelligkeit = z.infer<typeof auffaelligkeitSchema>;
 export type WartendeRegel = z.infer<typeof wartendeRegelSchema>;
 export type Auffaelligkeiten = z.infer<typeof auffaelligkeitenSchema>;
@@ -421,7 +448,21 @@ export async function fetchAuffaelligkeiten(
  * könnte eine andere Zahl entstehen, und der Mensch hätte etwas anderes
  * weggeklickt als das, was er gesehen hat (`WegklickenRequest`).
  */
-export async function wegklicken(fall: Auffaelligkeit): Promise<void> {
+/**
+ * Was zum Wegklicken reicht — und nicht mehr.
+ *
+ * Eine Auffälligkeit **und** ein Tipp erfüllen diesen Typ. Das ist der
+ * Punkt: die Kachel klickt denselben Fall weg wie der Reiter, über
+ * dieselbe Funktion und mit demselben Nutzlast-Aufbau. Zwei Funktionen
+ * wären zwei Gelegenheiten, den Zahlenstand anders mitzuschicken — und
+ * das Wiederkommen hängt an genau diesem Stand (§5.53).
+ */
+export type Wegklickbar = Pick<
+  Auffaelligkeit,
+  "regel" | "schluessel" | "zimmer" | "anteil_pct"
+>;
+
+export async function wegklicken(fall: Wegklickbar): Promise<void> {
   await apiClient.post<void>("/api/v1/analyse/auffaelligkeiten/wegklicken", {
     regel: fall.regel,
     schluessel: fall.schluessel,
@@ -431,7 +472,7 @@ export async function wegklicken(fall: Auffaelligkeit): Promise<void> {
 }
 
 /** Die Gegenrichtung. Kein 404, wenn es kein Wegklicken gab. */
-export async function zurueckholen(fall: Auffaelligkeit): Promise<void> {
+export async function zurueckholen(fall: Wegklickbar): Promise<void> {
   await apiClient.post<void>("/api/v1/analyse/auffaelligkeiten/zurueckholen", {
     regel: fall.regel,
     schluessel: fall.schluessel,

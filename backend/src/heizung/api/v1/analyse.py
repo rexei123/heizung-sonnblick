@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from heizung.auffaelligkeiten import dienst
+from heizung.auffaelligkeiten import basis, dienst
 from heizung.auth.dependencies import require_admin, require_user
 from heizung.config import get_settings
 from heizung.db import get_session
@@ -49,6 +49,7 @@ from heizung.rules.constants import DEFAULT_HOTEL_TIMEZONE
 from heizung.schemas.analyse import (
     AuffaelligkeitenRead,
     AuffaelligkeitRead,
+    BetroffenRead,
     EnergiesignaturRead,
     HausanalyseRead,
     HaustagRead,
@@ -493,7 +494,7 @@ async def lies_tipps_api(
                 nummer=f.nummer,
                 titel=f.befund.titel,
                 befund=f.befund.befund,
-                vorschlag=VorschlagRead.model_validate(f.befund.vorschlag),
+                vorschlag=_vorschlag_read(f.befund.vorschlag),
                 kategorie=f.befund.kategorie.value,
                 zimmer=f.befund.zimmer,
                 anteil_pct=f.befund.anteil_pct,
@@ -503,6 +504,27 @@ async def lies_tipps_api(
         ],
         hoechstzahl=settings.tipps_max,
         min_tage_folge=settings.tipps_min_tage_folge,
+    )
+
+
+def _vorschlag_read(vorschlag: basis.Vorschlag) -> VorschlagRead:
+    """Ein Vorschlag als Antwortfeld.
+
+    ``ziel_art`` wird ausdruecklich auf ``.value`` gelegt und nicht ueber
+    ``model_validate`` durchgereicht. ``ZielArt`` ist eine ``StrEnum``,
+    das ginge also auch stillschweigend durch — und genau das ist der
+    Grund: wer das Feld spaeter auf eine gewoehnliche ``Enum`` umstellt,
+    bekaeme dann einen Antworttext wie ``ZielArt.ZIMMER`` und erst in der
+    Oberflaeche einen Knopf, der nirgends hinfuehrt. Hier steht, was
+    hinausgeht.
+    """
+    return VorschlagRead(
+        text=vorschlag.text,
+        ziel=vorschlag.ziel,
+        alt=vorschlag.alt,
+        neu=vorschlag.neu,
+        ziel_art=None if vorschlag.ziel_art is None else vorschlag.ziel_art.value,
+        ziel_id=vorschlag.ziel_id,
     )
 
 
@@ -520,14 +542,14 @@ def _als_read(fall: dienst.Fall) -> AuffaelligkeitRead:
         nummer=fall.nummer,
         titel=b.titel,
         befund=b.befund,
-        vorschlag=VorschlagRead.model_validate(b.vorschlag),
+        vorschlag=_vorschlag_read(b.vorschlag),
         kategorie=b.kategorie.value,
         umfang=b.umfang.value,
         zimmer=b.zimmer,
         zimmer_gesamt=b.zimmer_gesamt,
         anteil_pct=b.anteil_pct,
         tage_in_folge=b.tage_in_folge,
-        betroffene=list(b.betroffene),
+        betroffene=[BetroffenRead(text=e.text, room_id=e.room_id) for e in fall.betroffene],
         zahlen=dict(b.zahlen),
         weggeklickt=fall.weggeklickt,
         weggeklickt_am=fall.weggeklickt_am,

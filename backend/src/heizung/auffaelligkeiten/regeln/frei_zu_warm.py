@@ -21,7 +21,7 @@ mit Gast gehoeren nicht in eine Aussage ueber den leeren Zustand.
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import (
     freie_stunden,
@@ -68,6 +68,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "zu tun."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zimmer.room_id,
                 ),
                 kategorie=Kategorie.SPAREN,
                 umfang=Umfang.ZIMMER,

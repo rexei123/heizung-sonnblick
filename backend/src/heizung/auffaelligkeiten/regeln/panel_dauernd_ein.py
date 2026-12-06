@@ -23,7 +23,7 @@ waere die Regel eine Liste aller Panels im Winter.
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import anteil_pct
 from heizung.config import get_settings
@@ -60,6 +60,10 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "dauernd laeuft, wird durch keine Einstellung schneller."
                     ),
                     ziel=f"Zone {zone.zone_name}",
+                    # Die Zone ist keine eigene Seite — die
+                    # Sollwerte eines Raums stehen auf seiner.
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zone.room_id,
                 ),
                 kategorie=Kategorie.TECHNIK,
                 umfang=Umfang.GERAET,

@@ -78,6 +78,10 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     "etwas anders war — nicht was."
                 ),
                 ziel="Tage im Diagramm",
+                # Kein Knopf: der Vorschlag ist ein Blick, keine
+                # Einstellung. Gemeint ist der Unterreiter „Wetter und
+                # Energie" derselben Seite — und auf die Seite, auf der
+                # man schon steht, fuehrt kein Knopf.
             ),
             kategorie=Kategorie.SPAREN,
             umfang=Umfang.HAUS,
@@ -102,5 +106,12 @@ REGEL = Regel(
     kategorie=Kategorie.SPAREN,
     umfang=Umfang.HAUS,
     pruefe=pruefe,
+    # Die Liste ``betroffene`` enthaelt **Tage** („05.12."), keine
+    # Zimmernummern. Ohne diese Zeile wuerde der Dienst sie gegen die
+    # Zimmerliste halten und im Normalfall nichts finden — aber eben nur
+    # im Normalfall: ein Zimmer mit einer Nummer, die wie ein Datum
+    # aussieht, bekaeme einen Link auf ein Zimmer, von dem hier nie die
+    # Rede war.
+    betroffene_sind_zimmer=False,
     braucht_wetter=True,
 )

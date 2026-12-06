@@ -28,7 +28,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Final
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage, Zimmer
 from heizung.auffaelligkeiten.helfer import STUNDE, median
 from heizung.config import get_settings
@@ -78,6 +78,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                             "nicht: die Waerme geht denselben Weg wieder hinaus."
                         ),
                         ziel=f"Zimmer {z.nummer}",
+                        ziel_art=ZielArt.ZIMMER,
+                        ziel_id=z.room_id,
                     ),
                     kategorie=Kategorie.TECHNIK,
                     umfang=Umfang.ZIMMER,

@@ -22,7 +22,7 @@ es geht (``dienst``).
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Aufenthalt, Datenlage, Gastdrehung
 from heizung.auffaelligkeiten.helfer import kelvin, median, tage_in_folge
 from heizung.config import get_settings
@@ -72,6 +72,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "eine hoehere Zahl heizt auch gegen ein offenes Fenster."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zimmer.room_id,
                 ),
                 kategorie=Kategorie.KOMFORT,
                 umfang=Umfang.ZIMMER,

@@ -224,6 +224,34 @@ class VorschlagRead(BaseModel):
     ziel: str | None
     alt: Decimal | None
     neu: Decimal | None
+    #: Welche Seite der Knopf „Einstellung oeffnen" oeffnet, als Marke
+    #: (``zimmer``, ``geraet``, ``geraete``, ``raumtypen``, ``zeiten``,
+    #: ``temperaturen``). ``None`` heisst: **kein Knopf**.
+    #:
+    #: Als Zeichenkette und nicht als Aufzaehlung, aus demselben Grund
+    #: wie ``umfang`` und ``kategorie``: eine neue Marke im Backend darf
+    #: die Oberflaeche nicht am Lesen der Antwort hindern. Sie kennt die
+    #: unbekannte Marke dann nicht und zeigt keinen Knopf — das ist der
+    #: richtige Rueckfall.
+    ziel_art: str | None
+    #: Die Kennung zur Marke, wo sie eine braucht (``room_id`` bei
+    #: ``zimmer``, ``device_id`` bei ``geraet``).
+    ziel_id: int | None
+
+
+class BetroffenRead(BaseModel):
+    """Ein Eintrag der Liste „betroffene": Anzeige und Kennung.
+
+    ``text`` ist die Zimmernummer, wie sie an der Tuer steht — die
+    Oberflaeche zeigt genau das. ``room_id`` ist dafuer da, dass sie einen
+    Link darauf bauen kann, ohne die Nummer zu zerlegen. ``None`` heisst
+    „kein Zimmer dahinter": bei Regel 20 sind die Eintraege **Tage**.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    room_id: int | None
 
 
 class AuffaelligkeitRead(BaseModel):
@@ -246,9 +274,10 @@ class AuffaelligkeitRead(BaseModel):
     zimmer_gesamt: int | None
     anteil_pct: int | None
     tage_in_folge: int | None
-    #: Zimmernummern (oder Tage bei Regel 20) — als Zeichenketten, weil
-    #: Zimmernummern im Haus keine Zahlen sind („12a").
-    betroffene: list[str]
+    #: Zimmernummern (oder Tage bei Regel 20). Die Anzeige ist die
+    #: Nummer — „12a" ist keine Kennung —, die ``room_id`` daneben macht
+    #: sie zum Link.
+    betroffene: list[BetroffenRead]
     #: Die Zahlen des Befunds, als Text. Die Oberflaeche zeigt sie unter
     #: „Zahlen"; dass sie je Regel andere sind, ist der Grund fuer eine
     #: Abbildung und keine festen Felder.

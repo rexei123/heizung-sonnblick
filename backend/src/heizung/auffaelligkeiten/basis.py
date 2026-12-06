@@ -79,6 +79,36 @@ class Umfang(enum.StrEnum):
     HAUS = "haus"
 
 
+class ZielArt(enum.StrEnum):
+    """Wohin der Knopf „Einstellung oeffnen" fuehrt — **maschinenlesbar**.
+
+    ``Vorschlag.ziel`` ist ein Satzteil fuer Menschen („Komfort-Sollwert
+    (Doppelzimmer)"). Daraus einen Pfad zu raten hiesse, diesen Text zu
+    zergliedern — und beim ersten Umformulieren fuehrt der Knopf ins
+    Leere, ohne dass ein Test es merkt. Dieselbe Klasse Fehler wie
+    Paragraph 5.64: ein Unterscheidungsmerkmal gehoert als eigenes Feld
+    in die Antwort, nicht in einen Text, den die Oberflaeche zerlegt.
+
+    Welcher Wert auf welche Seite zeigt, entscheidet die Oberflaeche an
+    **einer** Stelle (``lib/analyse/ziel.ts``). Das Backend kennt keine
+    Pfade: ein Pfad ist eine Eigenschaft der Oberflaeche, und zwei
+    Wahrheiten darueber waeren der Fehler aus Paragraph 5.53.
+    """
+
+    #: Ein einzelnes Zimmer, ``ziel_id`` ist seine ``room_id``.
+    ZIMMER = "zimmer"
+    #: Ein einzelnes Geraet, ``ziel_id`` ist seine ``device_id``.
+    GERAET = "geraet"
+    #: Die Geraeteliste — mehrere Geraete, keines davon das eine.
+    GERAETE = "geraete"
+    #: Die Raumtypen mit ihren Komfort-, Betriebs- und Absenkwerten.
+    RAUMTYPEN = "raumtypen"
+    #: Die hausweiten **Zeiten**: Nachtfenster und Vorheizdauer.
+    ZEITEN = "zeiten"
+    #: Die hausweiten **Temperaturen**.
+    TEMPERATUREN = "temperaturen"
+
+
 @dataclass(frozen=True, slots=True)
 class Vorschlag:
     """Was zu tun waere, als Ziel und als Wertepaar.
@@ -91,11 +121,44 @@ class Vorschlag:
 
     #: Was der Mensch tun soll, in einem Satz.
     text: str
-    #: Wohin der Knopf fuehrt. ``None`` heisst: es gibt keine
-    #: Einstellung dafuer, der Vorschlag ist ein Handgriff im Haus.
+    #: Wohin der Knopf fuehrt, **in der Sprache der Oberflaeche**.
+    #: ``None`` heisst: es gibt keine Einstellung dafuer, der Vorschlag
+    #: ist ein Handgriff im Haus.
     ziel: str | None = None
     alt: Decimal | None = None
     neu: Decimal | None = None
+    #: Welche Seite der Knopf oeffnet. ``None`` heisst: **kein Knopf**.
+    #: Das ist kein Versehen, sondern die ehrliche Antwort fuer die
+    #: Vorschlaege, die keine Einstellung meinen — Heizkurve am Kessel,
+    #: Vorlauf eines Strangs, ein Blick ins Diagramm. Ein Knopf, der auf
+    #: eine Seite fuehrt, auf der nichts von der Sache steht, ist
+    #: schlimmer als keiner (Paragraph 5.79).
+    ziel_art: ZielArt | None = None
+    #: Die Kennung zu ``ziel_art``, wo sie eine braucht.
+    ziel_id: int | None = None
+
+    def __post_init__(self) -> None:
+        """Die Marke und die Kennung muessen zueinander passen.
+
+        ``ZIMMER`` und ``GERAET`` zeigen auf **eines** und brauchen seine
+        Kennung; die uebrigen Marken zeigen auf eine Seite, die alles
+        zeigt, und duerfen keine haben. Beides falsch zu haben ist
+        moeglich und sieht harmlos aus: eine Kennung zu vergessen ergibt
+        in der Oberflaeche ``/zimmer/undefined``, eine zu viel eine
+        Zusicherung, die keine Seite liest (Paragraph 5.77).
+
+        Geprueft wird hier und nicht in einem Test je Regel, weil die
+        Bedingung fuer **alle** gilt und eine neue Regel sie sonst
+        stillschweigend verletzt. Der Preis ist gering: eine Regel, die
+        wirft, faellt in ``dienst._befunde_der_regel`` auf und meldet die
+        Zeile im Protokoll — eine stumme Regel ist besser als ein Knopf,
+        der ins Leere fuehrt (Paragraph 5.79).
+        """
+        braucht_kennung = self.ziel_art in {ZielArt.ZIMMER, ZielArt.GERAET}
+        if braucht_kennung and self.ziel_id is None:
+            raise ValueError(f"ziel_art={self.ziel_art} ohne ziel_id")
+        if not braucht_kennung and self.ziel_id is not None:
+            raise ValueError(f"ziel_id={self.ziel_id} ohne passende ziel_art")
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +214,18 @@ class Regel:
     kategorie: Kategorie
     umfang: Umfang
     pruefe: Callable[[Datenlage], list[Befund]]
+    #: ``True`` heisst: die Eintraege in ``Befund.betroffene`` sind
+    #: **Zimmernummern**. Der Dienst loest sie dann gegen die Datenlage
+    #: auf ``room_id`` auf, damit die Oberflaeche Links daraus machen
+    #: kann (die Anzeige bleibt die Nummer — „12a" ist keine Kennung).
+    #:
+    #: ``False`` sagt Regel 20: ihre Eintraege sind **Tage** („05.12.").
+    #: Ohne dieses Feld muesste der Dienst jeden Eintrag gegen die
+    #: Zimmerliste halten und bei Nichttreffer schweigen — und ein Zimmer
+    #: mit einer Nummer, die wie ein Datum aussieht, bekaeme stillschweigend
+    #: einen falschen Link. Was eine Liste enthaelt, weiss die Regel; der
+    #: Dienst soll es nicht erraten.
+    betroffene_sind_zimmer: bool = True
     #: ``True`` heisst: die Regel urteilt erst, wenn genug Wetterdaten
     #: vorliegen (``wetter_min_tage``). Bis dahin steht in der
     #: Oberflaeche „sammelt Daten" — und **nicht** „alles in Ordnung"
@@ -165,4 +240,5 @@ __all__ = [
     "Regel",
     "Umfang",
     "Vorschlag",
+    "ZielArt",
 ]

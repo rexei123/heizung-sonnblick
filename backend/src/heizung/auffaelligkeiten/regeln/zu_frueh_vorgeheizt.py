@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import STUNDE, median, soll_verfehlt, stunden_zwischen
 from heizung.config import get_settings
@@ -86,6 +86,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     "und beide Regeln zusammen zeigen das richtige Mass."
                 ),
                 ziel="Vorheizen vor Check-in",
+                ziel_art=ZielArt.ZEITEN,
             ),
             kategorie=Kategorie.SPAREN,
             umfang=Umfang.GRUPPE,

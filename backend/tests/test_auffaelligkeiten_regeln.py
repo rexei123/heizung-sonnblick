@@ -27,7 +27,7 @@ from decimal import Decimal
 import pytest
 
 from heizung.auffaelligkeiten import registry
-from heizung.auffaelligkeiten.basis import Kategorie, Regel, Umfang
+from heizung.auffaelligkeiten.basis import Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import (
     Aufenthalt,
     Datenlage,
@@ -147,6 +147,34 @@ def test_eine_unbekannte_regel_ist_kein_fehler() -> None:
     assert registry.nach_schluessel("tags_hoch") is tags_hoch.REGEL
 
 
+def test_eine_marke_mit_kennung_verlangt_eine_kennung() -> None:
+    """``ZIMMER`` und ``GERAET`` zeigen auf eines — ohne Kennung auf nichts.
+
+    Geprueft wird die Zusicherung in ``Vorschlag.__post_init__`` und nicht
+    jede Regel einzeln: sie gilt fuer alle, auch fuer die einundzwanzigste.
+    Ohne sie entstuende in der Oberflaeche ein Pfad wie
+    ``/zimmer/undefined`` — ein Knopf, der aussieht wie einer.
+    """
+    with pytest.raises(ValueError, match="ohne ziel_id"):
+        Vorschlag(text="x", ziel_art=ZielArt.ZIMMER)
+    with pytest.raises(ValueError, match="ohne ziel_id"):
+        Vorschlag(text="x", ziel_art=ZielArt.GERAET)
+
+
+def test_eine_kennung_ohne_passende_marke_ist_ein_fehler() -> None:
+    """Die Gegenrichtung, und sie ist die leisere.
+
+    Eine Kennung an ``RAUMTYPEN`` oder ``ZEITEN`` wuerde niemand lesen:
+    diese Seiten zeigen alles. Sie waere eine Zusicherung, die keine
+    Seite haelt — und faellt erst auf, wenn jemand sich darauf verlaesst
+    (Paragraph 5.77).
+    """
+    with pytest.raises(ValueError, match="ohne passende ziel_art"):
+        Vorschlag(text="x", ziel_art=ZielArt.RAUMTYPEN, ziel_id=3)
+    with pytest.raises(ValueError, match="ohne passende ziel_art"):
+        Vorschlag(text="x", ziel_id=3)
+
+
 @pytest.mark.parametrize("regel", registry.REGELN, ids=lambda r: r.schluessel)
 def test_jede_regel_vertraegt_eine_leere_datenlage(regel: Regel) -> None:
     """Kein Haus, keine Messwerte, kein Wetter — und kein Absturz.
@@ -198,6 +226,10 @@ def test_regel1_tagsueber_hochgedreht() -> None:
     assert befund.vorschlag.alt == Decimal("22.0")
     assert befund.vorschlag.neu == Decimal("23.0")
     assert befund.zahlen["dominanz_pct"] == "100"
+    # Der Knopf fuehrt auf die Raumtypen-Seite, ohne Kennung: dort
+    # steht der Komfort-Sollwert, den der Vorschlag meint.
+    assert befund.vorschlag.ziel_art is ZielArt.RAUMTYPEN
+    assert befund.vorschlag.ziel_id is None
 
 
 def test_regel1_zaehlt_nachtdrehungen_nicht_mit() -> None:
@@ -438,6 +470,10 @@ def test_regel5_die_nordseite_friert() -> None:
     assert ergebnis[0].zimmer_gesamt == 2
     assert ergebnis[0].zahlen["rate_hier"] == "2.00"
     assert ergebnis[0].zahlen["rate_gegen"] == "0.50"
+    # **Kein Knopf.** Einen Sollwert je Himmelsrichtung
+    # gibt es nicht; die betroffenen Zimmer stehen als Liste da.
+    assert ergebnis[0].vorschlag.ziel_art is None
+    assert ergebnis[0].vorschlag.ziel_id is None
 
 
 def test_regel5_gleiche_raten_sind_kein_befund() -> None:
@@ -719,6 +755,11 @@ def test_regel10_das_freie_zimmer_lag_ueber_dem_frei_wert() -> None:
     assert len(ergebnis) == 1
     assert ergebnis[0].tage_in_folge == settings.frei_tage
     assert ergebnis[0].zahlen["grenze_c"] == str(frei + settings.frei_zu_warm_delta_k)
+    # Der Knopf zeigt auf die Zimmerseite, und zwar mit der **Kennung**:
+    # „Zimmer 101" im Text ist fuer Menschen, 1 ist die room_id.
+    assert ergebnis[0].vorschlag.ziel == "Zimmer 101"
+    assert ergebnis[0].vorschlag.ziel_art is ZielArt.ZIMMER
+    assert ergebnis[0].vorschlag.ziel_id == 1
 
 
 def test_regel10_knapp_ueber_dem_frei_wert_ist_kein_befund() -> None:
@@ -935,6 +976,10 @@ def test_regel14_am_limit_und_das_soll_verfehlt() -> None:
     assert [b.schluessel for b in ergebnis] == ["ventil_am_limit:7"]
     assert ergebnis[0].umfang is Umfang.GERAET
     assert ergebnis[0].zahlen["etikett"] == "V7"
+    # Ein verstopfter Heizkoerper ist ein **Geraet**, nicht das Zimmer:
+    # in einem Zimmer mit zwei Thermostaten ist genau einer gemeint.
+    assert ergebnis[0].vorschlag.ziel_art is ZielArt.GERAET
+    assert ergebnis[0].vorschlag.ziel_id == 7
 
 
 def test_regel14_nie_am_limit_ist_nicht_verfehlt() -> None:
@@ -980,6 +1025,10 @@ def test_regel15_die_haelfte_der_etage_war_morgens_kalt() -> None:
     assert [b.schluessel for b in ergebnis] == ["etage_morgens_kalt:2"]
     assert ergebnis[0].anteil_pct == 50
     assert ergebnis[0].titel == "2. Etage morgens kalt"
+    # **Kein Knopf.** Vorlauf und Strang sind Hydraulik
+    # und stehen in keiner Einstellung dieser Anlage.
+    assert ergebnis[0].vorschlag.ziel_art is None
+    assert ergebnis[0].vorschlag.ziel_id is None
 
 
 def test_regel15_ein_kaltes_zimmer_von_dreien_ist_kein_etagenbefund() -> None:
@@ -1033,6 +1082,10 @@ def test_regel16_genug_belegte_zimmer_sind_zu_warm() -> None:
     assert ergebnis[0].zimmer == 2
     assert ergebnis[0].zimmer_gesamt == 5
     assert ergebnis[0].anteil_pct == 40
+    # **Kein Knopf.** Die Heizkurve steht am Kessel.
+
+    assert ergebnis[0].vorschlag.ziel_art is None
+    assert ergebnis[0].vorschlag.ziel_id is None
 
 
 def test_regel16_ein_einzelnes_zimmer_ist_keine_heizkurve() -> None:
@@ -1131,6 +1184,11 @@ def test_regel18_genug_batterien_fuer_einen_sammelgang() -> None:
     assert ergebnis[0].zahlen["geraete"] == str(anzahl)
     assert ergebnis[0].zimmer == anzahl
     assert ergebnis[0].umfang is Umfang.GERAET
+    # Die Geraeteliste und nicht ein Geraet: der Vorschlag ist der
+    # Sammelgang. Eine Kennung waere hier eine Auswahl, die der
+    # Befund gar nicht trifft.
+    assert ergebnis[0].vorschlag.ziel_art is ZielArt.GERAETE
+    assert ergebnis[0].vorschlag.ziel_id is None
 
 
 def test_regel18_ein_einzelnes_geraet_ist_kein_sammelgang() -> None:
@@ -1184,6 +1242,9 @@ def test_regel19_das_panel_lief_fast_durchgehend_mit_heizwunsch() -> None:
     assert [b.schluessel for b in ergebnis] == ["panel_dauernd_ein:5"]
     assert ergebnis[0].anteil_pct == anteil
     assert ergebnis[0].zahlen["stunden_mit_heizwunsch"] == "3"
+    # Eine Zone hat keine eigene Seite — der Sollwert steht beim Zimmer.
+    assert ergebnis[0].vorschlag.ziel_art is ZielArt.ZIMMER
+    assert ergebnis[0].vorschlag.ziel_id == 1
 
 
 def test_regel19_ohne_heizwunsch_ist_ein_niedriger_anteil_richtig() -> None:
@@ -1228,6 +1289,10 @@ def test_regel20_drei_tage_ueber_der_signatur() -> None:
     assert ergebnis[0].zahlen["tage_ueber"] == str(settings.signatur_ausreisser_tage)
     assert ergebnis[0].umfang is Umfang.HAUS, "kein Zimmer, keine Gruppe — das Haus"
     assert ergebnis[0].betroffene, "die Tage stehen in der Liste"
+    # **Kein Knopf.** Der Vorschlag ist ein Blick ins
+    # Diagramm derselben Seite, keine Einstellung.
+    assert ergebnis[0].vorschlag.ziel_art is None
+    assert ergebnis[0].vorschlag.ziel_id is None
 
 
 def test_regel20_zwei_tage_sind_noch_zufall() -> None:

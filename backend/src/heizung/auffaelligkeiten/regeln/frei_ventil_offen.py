@@ -19,7 +19,7 @@ aufeinanderfolgen oder nicht.
 
 from __future__ import annotations
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import freie_stunden, tage_in_folge
 from heizung.config import get_settings
@@ -58,6 +58,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "Unterreiter Ventile."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zimmer.room_id,
                 ),
                 kategorie=Kategorie.SPAREN,
                 umfang=Umfang.ZIMMER,

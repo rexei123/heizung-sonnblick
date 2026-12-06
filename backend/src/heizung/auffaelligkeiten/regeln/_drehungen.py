@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage, Gastdrehung, Zimmer
 from heizung.auffaelligkeiten.helfer import (
     anteil_pct,
@@ -256,6 +256,16 @@ def _vorschlag(
     sagt warum.
     """
     ziel = f"{lesart.ziel} ({name})"
+    # Gruppiert wird nach **Raumtyp** (``GRUPPIERUNG``), und dort stehen
+    # Komfort-, Betriebs- und Absenkwert. Der Knopf fuehrt deshalb auf die
+    # Raumtypen-Seite — auch im Fall ohne Wertepaar: der Befund ist dort
+    # genauso nachzusehen, nur ohne Empfehlung.
+    #
+    # Ohne Kennung: die Seite zeigt alle Raumtypen, und der Titel der
+    # Auffaelligkeit nennt den gemeinten. Eine Kennung mitzugeben hiesse,
+    # die Seite muesste eine Auswahl aus der Adresse lesen koennen — das
+    # kann sie nicht, und eine Kennung, die niemand liest, ist eine
+    # Zusicherung, die niemand haelt (Paragraph 5.77).
     schwelle = get_settings().auffaellig_richtung_dominanz_pct
     if dominanz is None or dominanz < schwelle:
         return Vorschlag(
@@ -265,13 +275,19 @@ def _vorschlag(
                 "Mittel; die Gaeste sind verschieden."
             ),
             ziel=ziel,
+            ziel_art=ZielArt.RAUMTYPEN,
         )
     richtungswort = "anheben" if lesart.vorzeichen > 0 else "senken"
     if alt is None or neu is None or neu == alt:
-        return Vorschlag(text=f"{lesart.ziel} fuer {name} {richtungswort}.", ziel=ziel)
+        return Vorschlag(
+            text=f"{lesart.ziel} fuer {name} {richtungswort}.",
+            ziel=ziel,
+            ziel_art=ZielArt.RAUMTYPEN,
+        )
     return Vorschlag(
         text=f"{lesart.ziel} fuer {name} von {grad(alt)} auf {grad(neu)} {richtungswort}.",
         ziel=ziel,
+        ziel_art=ZielArt.RAUMTYPEN,
         alt=alt,
         neu=neu,
     )

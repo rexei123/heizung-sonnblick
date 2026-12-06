@@ -38,6 +38,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from alembic import command
+from heizung.api.v1.analyse import _vorschlag_read
+from heizung.auffaelligkeiten.basis import Vorschlag, ZielArt
 from heizung.auth.password import hash_password
 from heizung.auth.rate_limit import limiter
 from heizung.config import get_settings
@@ -499,8 +501,44 @@ async def test_jede_zeile_traegt_regel_fall_und_zahlen(
         assert zeile["kategorie"] in ("komfort", "sparen", "technik")
         assert zeile["umfang"] in ("gruppe", "zimmer", "geraet", "haus")
         assert isinstance(zeile["betroffene"], list)
+        for eintrag in zeile["betroffene"]:
+            assert eintrag["text"]
+            assert eintrag["room_id"] is None or isinstance(eintrag["room_id"], int)
+        assert zeile["vorschlag"]["ziel_art"] in (
+            None,
+            "zimmer",
+            "geraet",
+            "geraete",
+            "raumtypen",
+            "zeiten",
+            "temperaturen",
+        )
         assert isinstance(zeile["zahlen"], dict)
         assert isinstance(zeile["tipp_faehig"], bool)
+
+
+async def test_die_marke_geht_als_zeichenkette_hinaus() -> None:
+    """``ziel_art`` steht als „zimmer" in der Antwort, nicht als „ZielArt.ZIMMER".
+
+    Die Zusicherung ist kleiner, als sie aussieht, und genau deshalb hier:
+    ``ZielArt`` ist eine ``StrEnum`` und kaeme heute auch ohne
+    ``.value`` richtig heraus. Wer das Feld spaeter auf eine gewoehnliche
+    ``Enum`` umstellt, bekommt ``"ZielArt.ZIMMER"`` in der Antwort — und
+    in der Oberflaeche einen Knopf ohne Ziel, weil die Zuordnung die Marke
+    nicht kennt. Die Zeile oben prueft nur, was gerade vorkommt; diese
+    prueft den Fall, den es noch nicht gibt.
+
+    ``async`` ohne ein einziges ``await``: diese Datei setzt
+    ``pytest.mark.asyncio`` fuer das ganze Modul, und eine gewoehnliche
+    Funktion wuerde dieselbe Marke mitbekommen und eine Warnung
+    ausloesen.
+    """
+    gelesen = _vorschlag_read(Vorschlag(text="x", ziel_art=ZielArt.ZIMMER, ziel_id=4))
+
+    assert gelesen.model_dump(mode="json")["ziel_art"] == "zimmer"
+    assert gelesen.model_dump(mode="json")["ziel_id"] == 4
+    ohne = _vorschlag_read(Vorschlag(text="x"))
+    assert ohne.model_dump(mode="json")["ziel_art"] is None
 
 
 async def test_wartende_regeln_haben_einen_namen(

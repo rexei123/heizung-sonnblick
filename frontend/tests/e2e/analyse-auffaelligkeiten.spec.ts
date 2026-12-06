@@ -18,6 +18,15 @@ import { test, expect, type Page, type Route } from "./fixtures";
  * 5. Die Kachel ist **admin-only** und verschwindet beim Mitarbeiter
  *    ganz, statt leer dazustehen. Beide Rollen ausdrücklich, nicht über
  *    den Standard der Hülle (`fixtures.ts`).
+ * 6. **„Einstellung öffnen" führt auf die Seite, die die Antwort nennt** —
+ *    geprüft am `href`, nicht am Text. Ein Knopf mit richtiger
+ *    Beschriftung und falschem Ziel sieht gut aus und ist der Fehler.
+ *    Ohne Marke gibt es **keinen** Knopf, nicht einen tauben.
+ * 7. Die **betroffenen Zimmer** sind Links, wo die Antwort eine `room_id`
+ *    mitschickt, und bleiben Text, wo nicht. Angezeigt wird in beiden
+ *    Fällen die Nummer.
+ * 8. Die Kachel klickt **denselben Zahlenstand** weg wie der Reiter — eine
+ *    zweite Nutzlast wäre ein zweites Wiederkommen.
  *
  * **Die Mocks tragen Decimal-Felder als Strings**, weil Pydantic sie so
  * schickt — der Vorfall vom 07.10.2026. Zahlen wären meine Annahme über
@@ -37,6 +46,9 @@ const FALL_MIT_PAAR = {
     ziel: "Raumtyp Suite",
     alt: "22.0",
     neu: "23.0",
+    // Eine Gruppen-Regel zeigt auf die Raumtypen-Seite, ohne Kennung.
+    ziel_art: "raumtypen",
+    ziel_id: null,
   },
   kategorie: "komfort",
   umfang: "gruppe",
@@ -44,7 +56,18 @@ const FALL_MIT_PAAR = {
   zimmer_gesamt: 2,
   anteil_pct: 100,
   tage_in_folge: 4,
-  betroffene: ["201", "202"],
+  /**
+   * Mit Absicht gemischt: 201 hat eine Kennung, 202 nicht.
+   *
+   * Beides kommt im Betrieb vor — ein Zimmer, das seit dem Messen
+   * umbenannt wurde, steht in den Messwerten noch unter der alten Nummer
+   * und ist in der Zimmerliste des Fensters nicht mehr zu finden. Der Test
+   * prüft damit beide Zweige in einer Karte.
+   */
+  betroffene: [
+    { text: "201", room_id: 7 },
+    { text: "202", room_id: null },
+  ],
   zahlen: { drehungen: "6", dominanz_pct: "100", median_delta_k: "1.0" },
   weggeklickt: false,
   weggeklickt_am: null,
@@ -64,6 +87,9 @@ const FALL_OHNE_PAAR = {
     ziel: null,
     alt: null,
     neu: null,
+    // Ein verstopfter Heizkörper ist ein **Gerät**, mit Kennung.
+    ziel_art: "geraet",
+    ziel_id: 11,
   },
   kategorie: "technik",
   umfang: "geraet",
@@ -71,12 +97,37 @@ const FALL_OHNE_PAAR = {
   zimmer_gesamt: null,
   anteil_pct: null,
   tage_in_folge: null,
-  betroffene: ["204"],
+  betroffene: [{ text: "204", room_id: 12 }],
   zahlen: { anteil_limit_pct: "62" },
   weggeklickt: false,
   weggeklickt_am: null,
   wieder_seit: null,
   tipp_faehig: false,
+};
+
+/**
+ * Eine Regel, die keine Einstellung meint: die Heizkurve steht am Kessel.
+ *
+ * Der Fall gehört in die Liste, weil er der einzige ist, der die
+ * **Abwesenheit** des Knopfes prüfbar macht. Ohne ihn wäre „es gibt
+ * keinen Knopf ohne Marke" eine Behauptung über Code, den kein Test
+ * ausführt.
+ */
+const FALL_OHNE_KNOPF = {
+  ...FALL_OHNE_PAAR,
+  regel: "ventile_zu_warm",
+  schluessel: "ventile_zu_warm:haus",
+  nummer: 16,
+  titel: "Ventile sind zu, Zimmer trotzdem zu warm",
+  vorschlag: {
+    text: "Heizkurve senken (Installateur).",
+    ziel: "Heizkurve",
+    alt: null,
+    neu: null,
+    ziel_art: null,
+    ziel_id: null,
+  },
+  betroffene: [{ text: "301", room_id: null }],
 };
 
 const FALL_WEGGEKLICKT = {
@@ -105,7 +156,7 @@ const AUFFAELLIG = {
   zimmer_gesamt: 30,
   min_zimmer: 6,
   min_anteil_pct: "25",
-  auffaelligkeiten: [FALL_MIT_PAAR, FALL_OHNE_PAAR],
+  auffaelligkeiten: [FALL_MIT_PAAR, FALL_OHNE_PAAR, FALL_OHNE_KNOPF],
   wartend: [
     {
       schluessel: "kaelte_hoch",
@@ -120,7 +171,12 @@ const AUFFAELLIG = {
 
 const AUFFAELLIG_MIT_WEGGEKLICKTEN = {
   ...AUFFAELLIG,
-  auffaelligkeiten: [FALL_MIT_PAAR, FALL_OHNE_PAAR, FALL_WEGGEKLICKT],
+  auffaelligkeiten: [
+    FALL_MIT_PAAR,
+    FALL_OHNE_PAAR,
+    FALL_OHNE_KNOPF,
+    FALL_WEGGEKLICKT,
+  ],
 };
 
 const TIPPS = {
@@ -262,6 +318,78 @@ test.describe("Analyse: Auffälligkeiten", () => {
     });
   });
 
+  /** Eine Karte über ihre Regel — `data-regel` sitzt auf der Karte selbst. */
+  function karte(page: Page, regel: string) {
+    return page.locator(`[data-testid="auffaelligkeit"][data-regel="${regel}"]`);
+  }
+
+  test("der Knopf führt auf die Seite, die die Antwort nennt", async ({
+    page,
+  }) => {
+    /**
+     * Geprüft wird das **Ziel**, nicht die Beschriftung.
+     *
+     * Eine Zuordnung, die „raumtypen" auf `/devices` legt, hat an jeder
+     * Karte einen schön benannten Knopf — und führt jedes Mal falsch. Die
+     * Marke kommt aus der Antwort, der Pfad aus `lib/analyse/ziel.ts`, und
+     * nur der `href` zeigt, dass beide zusammenpassen.
+     *
+     * Zwei Marken in einem Test, weil die Zuordnung eine Verzweigung ist:
+     * eine ohne Kennung (`raumtypen`) und eine mit (`geraet`).
+     */
+    await mock(page);
+    await oeffne(page);
+
+    await expect(
+      karte(page, "tags_hoch").getByTestId("auffaelligkeit-einstellung"),
+    ).toHaveAttribute("href", "/raumtypen");
+    await expect(
+      karte(page, "ventil_am_limit").getByTestId("auffaelligkeit-einstellung"),
+    ).toHaveAttribute("href", "/devices/11");
+  });
+
+  test("ohne Marke in der Antwort gibt es keinen Knopf", async ({ page }) => {
+    /**
+     * Die Heizkurve steht am Kessel — ein Knopf dorthin ginge ins Leere.
+     *
+     * Ein tauber oder ausgegrauter Knopf wäre schlimmer als keiner: er
+     * sieht aus wie ein Weg (§5.79).
+     */
+    await mock(page);
+    await oeffne(page);
+
+    const ohne = karte(page, "ventile_zu_warm");
+    await expect(ohne).toContainText("Ventile sind zu");
+    await expect(ohne.getByTestId("auffaelligkeit-einstellung")).toHaveCount(0);
+    // Gegenprobe: in derselben Liste gibt es Knöpfe — die Marke
+    // entscheidet, nicht die Seite.
+    await expect(page.getByTestId("auffaelligkeit-einstellung")).toHaveCount(2);
+  });
+
+  test("betroffene Zimmer sind Links, wo die Antwort eine Kennung hat", async ({
+    page,
+  }) => {
+    /**
+     * Angezeigt wird die **Nummer**, verlinkt wird die Kennung.
+     *
+     * 201 hat eine, 202 nicht — und beide stehen in derselben Zeile. Ein
+     * Test mit nur einem Zimmer könnte nicht zeigen, dass die Entscheidung
+     * je Eintrag fällt und nicht je Karte.
+     */
+    await mock(page);
+    await oeffne(page);
+
+    const betroffene = karte(page, "tags_hoch").getByTestId(
+      "auffaelligkeit-betroffene",
+    );
+    await expect(betroffene).toContainText("201");
+    await expect(betroffene).toContainText("202");
+    const links = betroffene.getByTestId("auffaelligkeit-zimmer-link");
+    await expect(links).toHaveCount(1);
+    await expect(links).toHaveText("201");
+    await expect(links).toHaveAttribute("href", "/zimmer/7");
+  });
+
   test("der Filter holt die weggeklickten zurück", async ({ page }) => {
     await mock(page);
     await oeffne(page);
@@ -270,11 +398,11 @@ test.describe("Analyse: Auffälligkeiten", () => {
     await expect(
       page.getByTestId("auffaelligkeiten-weggeklickt-hinweis"),
     ).toContainText("1 weggeklickt");
-    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(2);
+    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(3);
 
     await page.getByTestId("auffaelligkeiten-filter-weggeklickt").click();
 
-    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(3);
+    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(4);
     const zeile = page
       .getByTestId("auffaelligkeit")
       .filter({ hasText: "Zimmer 310 ist frei und zu warm" });
@@ -304,13 +432,20 @@ test.describe("Tipps-Kachel", () => {
    * Abwesenheit prüfte, **bevor** die Antwort eintraf: ein grüner Lauf,
    * der nichts geprüft hat (§5.55-Familie).
    */
-  function mockDashboard(page: Page): { abrufe: number } {
-    const zaehler = { abrufe: 0 };
+  function mockDashboard(page: Page): { abrufe: number; posts: unknown[] } {
+    const zaehler: { abrufe: number; posts: unknown[] } = { abrufe: 0, posts: [] };
     void page.route("**/api/v1/dashboard/kpi", (r: Route) =>
       r.fulfill({ status: 500, body: "" }),
     );
     void page.route("**/api/v1/integrations/occupancy-import/log", (r: Route) =>
       r.fulfill({ status: 500, body: "" }),
+    );
+    void page.route(
+      /.*\/api\/v1\/analyse\/auffaelligkeiten\/wegklicken$/,
+      (r: Route) => {
+        zaehler.posts.push(r.request().postDataJSON());
+        return r.fulfill({ status: 204, body: "" });
+      },
     );
     void page.route(/.*\/api\/v1\/analyse\/tipps$/, (r: Route) => {
       zaehler.abrufe += 1;
@@ -319,10 +454,8 @@ test.describe("Tipps-Kachel", () => {
     return zaehler;
   }
 
-  test("der Betreiber sieht drei Angaben und keinen Schalter", async ({
-    page,
-  }) => {
-    const zaehler = mockDashboard(page);
+  /** Als Betreiber anmelden — die Kachel ist admin-only. */
+  async function alsBetreiber(page: Page) {
     await page.route("**/api/v1/auth/me", (r: Route) =>
       json(r, {
         id: 1,
@@ -335,6 +468,13 @@ test.describe("Tipps-Kachel", () => {
         last_login_at: "2026-12-05T06:00:00Z",
       }),
     );
+  }
+
+  test("der Betreiber sieht die Angaben und die drei Wege", async ({
+    page,
+  }) => {
+    const zaehler = mockDashboard(page);
+    await alsBetreiber(page);
     await page.goto("/");
 
     const kachel = page.getByTestId("tipps-kachel");
@@ -345,14 +485,58 @@ test.describe("Tipps-Kachel", () => {
     await expect(kachel.getByTestId("tipps-kachel-wertepaar")).toContainText(
       "22,0 °C → 23,0 °C",
     );
-    // Der Weg führt in den Reiter, die Kachel selbst ändert nichts.
+    // Die drei Wege der Spezifikation D: Einstellung, Details, Wegklicken.
+    await expect(kachel.getByTestId("tipps-kachel-einstellung")).toHaveAttribute(
+      "href",
+      "/raumtypen",
+    );
+    await expect(kachel.getByTestId("tipps-kachel-details")).toHaveAttribute(
+      "href",
+      "/analyse?unterreiter=auffaelligkeiten",
+    );
     await expect(kachel.getByTestId("tipps-kachel-alle")).toHaveAttribute(
       "href",
-      "/analyse",
+      "/analyse?unterreiter=auffaelligkeiten",
     );
-    await expect(kachel.getByRole("button")).toHaveCount(0);
+    /**
+     * **Genau ein Knopf je Zeile, und das ist das Wegklicken.**
+     *
+     * Die Spezifikation verbietet die Änderung aus der Kachel. „Kein
+     * Knopf" wäre dafür die einfache Prüfung gewesen und ist seit dem
+     * 06.12.2026 falsch — es gibt einen. Also wird gezählt: ein Knopf, und
+     * zwar der. Ein Sollwert-Steller würde hier als zweiter auffallen.
+     */
+    await expect(kachel.getByRole("button")).toHaveCount(1);
+    await expect(kachel.getByTestId("tipps-kachel-wegklicken")).toHaveCount(1);
     // Die Gegenprobe zum Mitarbeiter-Fall: hier geht die Anfrage hinaus.
     expect(zaehler.abrufe).toBeGreaterThan(0);
+  });
+
+  test("die Kachel klickt denselben Zahlenstand weg wie der Reiter", async ({
+    page,
+  }) => {
+    /**
+     * Dieselbe Nutzlast, derselbe Audit-Eintrag, dasselbe Wiederkommen.
+     *
+     * Das Wiederkommen hängt am gespeicherten Zahlenstand („+50 Prozent
+     * Zimmer oder +20 Punkte Anteil"). Schickte die Kachel andere Zahlen
+     * als der Reiter — etwa `zimmer: 0`, weil sie das Feld nicht kennt —,
+     * käme derselbe Fall je nach Klickort verschieden wieder. Geprüft wird
+     * deshalb der Rumpf und nicht, dass geklickt wurde.
+     */
+    const zaehler = mockDashboard(page);
+    await alsBetreiber(page);
+    await page.goto("/");
+
+    await page.getByTestId("tipps-kachel-wegklicken").click();
+
+    await expect.poll(() => zaehler.posts.length).toBe(1);
+    expect(zaehler.posts[0]).toEqual({
+      regel: "tags_hoch",
+      schluessel: "tags_hoch:Suite",
+      zimmer: 2,
+      anteil_pct: 100,
+    });
   });
 
   test("der Mitarbeiter sieht die Kachel nicht", async ({ page }) => {

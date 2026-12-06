@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage, Geraetestunde
 from heizung.auffaelligkeiten.helfer import anteil_pct
 from heizung.config import get_settings
@@ -83,6 +83,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "verschiedene Raeume messen, hilft keine Einstellung."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
+                    ziel_art=ZielArt.ZIMMER,
+                    ziel_id=zimmer.room_id,
                 ),
                 kategorie=Kategorie.TECHNIK,
                 umfang=Umfang.ZIMMER,

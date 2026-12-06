@@ -84,6 +84,11 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         "zu beenden — das verschiebt die Last, loest sie aber nicht."
                     ),
                     ziel=f"Vorlauf {name}",
+                    # Kein Knopf: Vorlauf und Strang sind Hydraulik und
+                    # stehen in keiner Einstellung. Die Nachtabsenkung
+                    # einer **Etage** gibt es ebenfalls nicht — sie haengt
+                    # am Raumtyp. Ein Knopf dorthin waere ein Umweg, der
+                    # wie die Loesung aussieht.
                 ),
                 kategorie=Kategorie.KOMFORT,
                 umfang=Umfang.GRUPPE,

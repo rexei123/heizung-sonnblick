@@ -68,6 +68,10 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     "dort Zimmer, die ihr Soll nicht mehr erreichen."
                 ),
                 ziel="Heizkurve",
+                # Kein Knopf: die Heizkurve steht am Kessel und ist
+                # Sache des Installateurs. Diese Anlage hat keine
+                # Einstellung dafuer, und ein Knopf, der irgendwohin
+                # fuehrt, waere schlimmer als keiner.
             ),
             kategorie=Kategorie.SPAREN,
             umfang=Umfang.GRUPPE,

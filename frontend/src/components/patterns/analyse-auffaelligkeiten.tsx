@@ -41,8 +41,10 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 
+import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
 import { Button } from "@/components/ui/button";
 import {
   fetchAuffaelligkeiten,
@@ -50,6 +52,7 @@ import {
   zurueckholen,
   type Auffaelligkeit,
   type Auffaelligkeiten,
+  type Betroffen,
   type WartendeRegel,
 } from "@/lib/api/analyse";
 import { fehlerText } from "@/lib/api/fehler";
@@ -370,6 +373,12 @@ function Zeile({
             {paar}
           </p>
         ) : null}
+        <div className="mt-2">
+          <EinstellungOeffnen
+            vorschlag={fall.vorschlag}
+            testId="auffaelligkeit-einstellung"
+          />
+        </div>
       </div>
 
       {fall.betroffene.length > 0 ? (
@@ -377,7 +386,7 @@ function Zeile({
           className="text-text-tertiary mt-3 text-xs"
           data-testid="auffaelligkeit-betroffene"
         >
-          Betrifft: {fall.betroffene.join(", ")}
+          Betrifft: <Betroffene eintraege={fall.betroffene} />
           {fall.zimmer_gesamt !== null
             ? ` (${fall.zimmer} von ${fall.zimmer_gesamt}${
                 fall.anteil_pct !== null ? `, ${fall.anteil_pct} %` : ""
@@ -425,6 +434,46 @@ function Zeile({
  * Aussage als „nichts gefunden", und der Unterschied ist der Grund für
  * diesen Abschnitt.
  */
+/**
+ * Die betroffenen Zimmer — als Links, wo es ein Zimmer gibt.
+ *
+ * **Angezeigt wird immer die Nummer.** „12a" steht an der Tür; die
+ * `room_id` ist eine Zahl, die niemand im Haus kennt. Sie kommt aus der
+ * Antwort, weil die Nummer sich nicht in eine Kennung umrechnen lässt —
+ * und ein zweiter Abruf der Zimmerliste nur, um einen Link zu bauen, wäre
+ * eine zweite Quelle für dieselbe Zuordnung (§5.53).
+ *
+ * **Ohne Kennung bleibt der Text ein Text.** Regel 20 nennt Tage
+ * („05.12."), und ein umbenanntes Zimmer hat seine alte Nummer nicht
+ * mehr. Ein Link ins Nichts wäre schlimmer als keiner.
+ */
+function Betroffene({ eintraege }: { eintraege: Betroffen[] }) {
+  return (
+    <>
+      {eintraege.map((eintrag, i) => (
+        <span key={`${eintrag.text}-${i}`}>
+          {i > 0 ? ", " : ""}
+          {eintrag.room_id === null ? (
+            eintrag.text
+          ) : (
+            <Link
+              /* Zeichenkette, kein Objekt — siehe `einstellung-oeffnen.tsx`
+                 und Paragraph 5.16. */
+              href={`/zimmer/${eintrag.room_id}` as never}
+              className="text-primary hover:underline"
+              data-testid="auffaelligkeit-zimmer-link"
+              aria-label={`Zimmer ${eintrag.text} öffnen`}
+            >
+              {eintrag.text}
+            </Link>
+          )}
+        </span>
+      ))}
+    </>
+  );
+}
+
+
 function Wartend({ regeln }: { regeln: WartendeRegel[] }) {
   if (regeln.length === 0) return null;
   return (

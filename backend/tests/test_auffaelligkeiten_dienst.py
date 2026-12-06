@@ -39,7 +39,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from heizung.auffaelligkeiten import dienst
-from heizung.auffaelligkeiten.basis import Befund, Kategorie, Umfang, Vorschlag
+from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auth.password import hash_password
 from heizung.config import get_settings
@@ -110,6 +110,87 @@ def _fall(
         weggeklickt_am=weggeklickt,
         wieder_seit=wieder,
     )
+
+
+# ---------------------------------------------------------------------------
+# Die betroffenen Zimmer: Anzeige bleibt die Nummer, Kennung kommt dazu
+# ---------------------------------------------------------------------------
+
+
+def _regel(schluessel: str, *, zimmer: bool) -> Regel:
+    """Eine Regel-Beschreibung ohne Pruefung — nur ihre Angaben zaehlen hier."""
+    return Regel(
+        schluessel=schluessel,
+        nummer=1,
+        titel="egal",
+        kategorie=Kategorie.KOMFORT,
+        umfang=Umfang.ZIMMER,
+        pruefe=lambda _lage: [],
+        betroffene_sind_zimmer=zimmer,
+    )
+
+
+def _mit_betroffenen(*eintraege: str) -> Befund:
+    return Befund(
+        regel="r",
+        schluessel="r:x",
+        titel="t",
+        befund="b",
+        vorschlag=Vorschlag(text="etwas tun"),
+        kategorie=Kategorie.KOMFORT,
+        umfang=Umfang.ZIMMER,
+        zimmer=len(eintraege),
+        betroffene=eintraege,
+    )
+
+
+def test_eine_zimmernummer_bekommt_ihre_kennung() -> None:
+    """Angezeigt wird „12a", verlinkt wird die Kennung.
+
+    Die Zuordnung kommt aus der Datenlage und nicht aus dem Text — eine
+    Nummer wie „12a" ist keine Zahl und laesst sich nicht umrechnen
+    (Paragraph 5.16: ein Pfad wird zusammengesetzt, nicht geraten).
+    """
+    ergebnis = dienst._betroffene(
+        _mit_betroffenen("12a", "13"),
+        _regel("egal", zimmer=True),
+        {"12a": 7, "13": 8},
+    )
+
+    assert [(e.text, e.room_id) for e in ergebnis] == [("12a", 7), ("13", 8)]
+
+
+def test_eine_unbekannte_nummer_bleibt_ohne_link() -> None:
+    """Kein Zimmer zur Nummer heisst kein Link, nicht ein geratener.
+
+    Vorkommen kann das, wenn ein Zimmer nach dem Messen umbenannt oder
+    geloescht wurde: die Messwerte tragen die alte Nummer, die Zimmerliste
+    des Fensters nicht mehr.
+    """
+    ergebnis = dienst._betroffene(
+        _mit_betroffenen("12a", "weg"),
+        _regel("egal", zimmer=True),
+        {"12a": 7},
+    )
+
+    assert [(e.text, e.room_id) for e in ergebnis] == [("12a", 7), ("weg", None)]
+
+
+def test_tage_bekommen_keine_kennung_auch_wenn_ein_zimmer_so_heisst() -> None:
+    """Regel 20 nennt **Tage** — und das entscheidet die Regel, nicht der Text.
+
+    Der Fall ist mit Absicht gemein: ein Zimmer traegt die Nummer
+    „05.12.". Wer die Eintraege einfach gegen die Zimmerliste haelt,
+    verlinkt hier ein Zimmer, von dem im Befund nie die Rede war — und
+    zwar genau einmal im Jahr, an dem Tag, an dem niemand damit rechnet.
+    """
+    ergebnis = dienst._betroffene(
+        _mit_betroffenen("05.12.", "06.12."),
+        _regel("heizbedarf_hoch", zimmer=False),
+        {"05.12.": 99},
+    )
+
+    assert [(e.text, e.room_id) for e in ergebnis] == [("05.12.", None), ("06.12.", None)]
 
 
 def _ergebnis(faelle: list[dienst.Fall]) -> dienst.Auffaelligkeiten:

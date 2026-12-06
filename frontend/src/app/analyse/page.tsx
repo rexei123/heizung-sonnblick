@@ -28,7 +28,8 @@
  * Kein `<AppShell>` hier — die Hülle sitzt im Layout (§5.8).
  */
 
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
 import { AnalyseAuffaelligkeiten } from "@/components/patterns/analyse-auffaelligkeiten";
 import { AnalyseHaus } from "@/components/patterns/analyse-haus";
@@ -53,8 +54,33 @@ const UNTERREITER = [
 ] as const;
 
 export default function AnalysePage() {
+  // `useSearchParams` braucht eine Suspense-Grenze (gleiche Form wie
+  // `app/devices/page.tsx`).
+  return (
+    <Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-surface-alt" />}>
+      <AnalyseSeite />
+    </Suspense>
+  );
+}
+
+function AnalyseSeite() {
   const [bereich, setBereich] = useState<AnalyseBereich>("7d");
   const [gruppierung, setGruppierung] = useState<Gruppierung>("etage");
+  /**
+   * Der Unterreiter kann aus der Adresse kommen.
+   *
+   * Anlass ist der Link „Details" in der Tipps-Kachel: die Spezifikation
+   * verlangt, dass ein Klick dort zur Auffälligkeit im Reiter Analyse
+   * führt. Ohne diesen Wert landete man auf „Haus" und müsste den
+   * fünften Reiter selbst finden.
+   *
+   * Ein unbekannter Wert fällt auf „Haus" zurück — ein Tippfehler in der
+   * Adresse soll die Seite nicht leer zeigen. `defaultValue`, nicht
+   * `value`: wer danach umschaltet, schaltet um.
+   */
+  const params = useSearchParams();
+  const start =
+    UNTERREITER.find((u) => u.wert === params?.get("unterreiter"))?.wert ?? "haus";
 
   return (
     <div className="space-y-6">
@@ -85,7 +111,7 @@ export default function AnalysePage() {
         </div>
       </header>
 
-      <Tabs defaultValue="haus">
+      <Tabs defaultValue={start}>
         <TabsList>
           {UNTERREITER.map((u) => (
             <TabsTrigger

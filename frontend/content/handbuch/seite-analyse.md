@@ -1,9 +1,9 @@
 ---
 titel: Analyse
 kategorie: Die Seiten
-stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, sammelt Daten
+stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, Einstellung öffnen, sammelt Daten
 rollen: alle
-stand: 2026-12-05
+stand: 2026-12-06
 route: /analyse
 ---
 
@@ -214,10 +214,22 @@ Jedes Wegklicken steht im Änderungsprotokoll, mit den Zahlen des
 Befunds. Nachvollziehbar ist damit nicht nur, **dass** jemand geklickt
 hat, sondern **was** er weggeklickt hat.
 
-**Betroffene Zimmer stehen als Nummern**, nicht als Link: die Regel nennt
-die Zimmernummer, und ein Link daraus wäre geraten. Bei der Haus-Regel
-zum Heizbedarf stehen an derselben Stelle **Tage** — die, die im
-Streubild des Unterreiters „Wetter und Energie" abgesetzt sind.
+**Betroffene Zimmer sind Links**, wo die Antwort eine Kennung dazu hat:
+die Anzeige bleibt die Zimmernummer („12a" bleibt „12a"), der Link führt
+auf die Zimmerseite. Fehlt die Kennung, steht die Nummer als Text —
+lieber kein Link als einer, der ins Leere führt. Bei der Haus-Regel zum
+Heizbedarf stehen an derselben Stelle **Tage** — die, die im Streubild
+des Unterreiters „Wetter und Energie" abgesetzt sind; die bekommen
+keinen Link.
+
+**„Einstellung öffnen" führt dorthin, wo der Vorschlag gilt** — auf den
+Raumtyp, das Zimmer, den Tagesplan, die Nachtabsenkung oder das Gerät.
+Der Knopf **öffnet** die Seite, er stellt nichts: wer dort etwas ändert,
+tut es mit dem Vorschlag im Kopf und hinterlässt eine Spur, die sich
+später erklären lässt. Nennt eine Regel keine Einstellung — Heizkurve am
+Kessel, Vorlauf eines Strangs, ein Blick ins Diagramm —, steht **kein**
+Knopf da. Ein Knopf, der auf eine Seite führt, auf der nichts von der
+Sache steht, wäre schlimmer als keiner.
 
 **Die Seite ändert nichts.** Kein Knopf hier verstellt einen Sollwert.
 Der Vorschlag ist ein Vorschlag; umgesetzt wird er an der Stelle, die
@@ -235,8 +247,12 @@ Betreibers, und ein Mitarbeiter würde dort einen Auftrag lesen, den er
 nicht geben kann. Die Liste im Reiter Analyse sieht er weiterhin.
 
 Sie ist **keine Warnung**: nichts Rotes, kein Alarm, und sie verschwindet
-ganz, wenn es nichts zu sagen gibt. Ändern lässt sich von dort aus
-nichts — der Weg führt in den Reiter Analyse.
+ganz, wenn es nichts zu sagen gibt. Jeder Tipp hat dieselben drei Wege
+wie eine Zeile hier: „Einstellung öffnen", „Details" in diesen
+Unterreiter, und „Wegklicken" mit derselben Wirkung und demselben
+Protokoll-Eintrag. **Zurückgeholt wird hier**, nicht in der Kachel.
+**Geändert wird von dort aus nichts** — die Knöpfe öffnen nur eine
+Seite.
 
 ## Was noch nicht da ist
 

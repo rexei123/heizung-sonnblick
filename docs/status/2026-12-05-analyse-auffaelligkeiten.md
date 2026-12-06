@@ -259,21 +259,53 @@ ein 404 wäre hier nur lästig.
 
 ---
 
-## Ein Befund im Bestand, nicht in diesem PR
+## Ein Befund, der keiner war — zurueckgenommen am 06.12.2026
 
-`backend/src/heizung/api/v1/rooms.py:950` ruft den Audit-Dienst beim
-Löschen eines Zimmers mit `new_value=None` auf. `business_audit.new_value`
-ist seit Migration 0014 **`NOT NULL`** — der Aufruf fällt beim Commit,
-also im Endpunkt, und das Löschen eines Zimmers würde mit 500 enden.
-Gefunden beim Schreiben von `dienst.zuruecknehmen`, das denselben Fehler
-hatte und ihn hier nicht mehr hat.
+Hier stand: `backend/src/heizung/api/v1/rooms.py:950` rufe den
+Audit-Dienst beim Loeschen eines Zimmers mit `new_value=None` auf,
+`business_audit.new_value` sei seit Migration 0014 `NOT NULL`, und das
+Loeschen eines Zimmers ende deshalb mit 500. Ein eigener `fix/`-PR war
+dafuer vorgesehen (Punkt 6 der Review vom 06.12.2026).
 
-**Nicht in diesem PR behoben**: es ist eine andere Datei, ein anderer
-Pfad und ein eigener Test (ein Zimmer löschen gegen das echte Schema).
-Ein Zimmer wird im Betrieb kaum gelöscht — der Befund ist dadurch nicht
-kleiner, aber er ist nicht scharf, und §5.1 sagt: ein Thema, ein PR.
-Gehört in einen eigenen `fix/`-Branch, vor dem nächsten Umbau der
-Zimmerverwaltung.
+**Der Befund ist falsch, und zwar in seinem Mechanismus.** Die Spalte ist
+`JSONB`. SQLAlchemy schreibt Python-`None` dort als **JSON-null**, nicht
+als SQL-NULL — `JSON.none_as_null` ist standardmaessig `False`. Die
+`NOT NULL`-Bedingung ist damit erfuellt.
+
+Gemessen statt behauptet (Paragraph 5.68), gegen die Testdatenbank am
+06.12.2026:
+
+```
+INSERT ueber record_business_action(..., new_value=None)
+-> new_value IS NULL = false,  jsonb_typeof(new_value) = 'null'
+```
+
+Und der Endpunkt selbst: `backend/tests/test_room_loeschen_audit.py` ist
+mit **8 von 8** gruen, darunter
+`test_die_audit_zeile_nennt_die_zahlen_und_ueberlebt` — es loescht ein
+Zimmer ueber `DELETE /api/v1/rooms/{id}`, erwartet **204** und liest die
+`ROOM_DELETED`-Zeile danach aus. Haette der Commit eine
+Integritaetsverletzung ausgeloest, waere dieser Test nie gruen gewesen.
+Er lief die ganze Zeit mit.
+
+**Was der Fehler war.** Beim Schreiben von `dienst.zuruecknehmen` habe
+ich die Spalte als `NOT NULL` gelesen, daraus auf das Verhalten
+geschlossen und den Schluss als Befund notiert — in diese Datei, in
+einen Code-Kommentar und in die Gesamtmeldung. Die Stelle in
+`dienst.py` ist im selben Zug korrigiert; der dort gewaehlte Wert
+(`{"regel": ..., "weggeklickt": false}`) bleibt, aber mit der
+fachlichen Begruendung statt der technischen.
+
+**Was wirklich dort steht**, und es ist klein: die Modell-Annotation
+`BusinessAudit.new_value` (`backend/src/heizung/models/business_audit.py:56`)
+schliesst `None` aus, obwohl JSON-null speicherbar ist und ein Aufrufer
+genau das schreibt. `record_business_action` nimmt `Any`, deshalb faellt
+es mypy nicht auf. Wer einen Konsumenten schreibt, der
+`zeile.new_value["x"]` liest, darf sich auf die Annotation nicht
+verlassen. Das ist eine Typ-Drift, kein Laufzeitfehler — und sie wird
+hier **gemeldet, nicht geaendert**: der richtige Wert (`| None` an der
+Annotation, oder `{"deleted": True}` am Aufrufer, wie `users.py:249` es
+macht) ist eine Entscheidung und kein Versehen.
 
 ---
 
@@ -382,3 +414,168 @@ Tabelle).
 **Handbuch: angepasst** (`seite-analyse.md`: Unterreiter und Kachel, der
 Abschnitt „Was noch nicht da ist" nennt die Auffälligkeiten nicht mehr;
 `seite-dashboard.md`: Abschnitt „Tipps", `stand` nachgezogen).
+
+---
+
+## Nachtrag 06.12.2026 — Punkt 1 und 2 der Review: die drei Wege
+
+Die Review verlangt je Tipp in der Kachel drei Wege („Wegklicken",
+„Einstellung öffnen", „Details") und in den Karten des Unterreiters
+denselben Deep-Link plus Links auf die betroffenen Zimmer.
+
+### Die Entscheidung: eine Marke in der Antwort, kein Textzerlegen
+
+`Vorschlag.ziel` ist ein Satzteil für Menschen („Komfort-Sollwert
+(Doppelzimmer)"). Daraus einen Pfad zu raten hieße, diesen Text zu
+zergliedern — und beim ersten Umformulieren führt der Knopf ins Leere,
+ohne dass ein Test es merkt. Stattdessen:
+
+| Stelle | Was dort steht |
+| --- | --- |
+| `auffaelligkeiten/basis.py` | `ZielArt` (StrEnum) + `Vorschlag.ziel_id` |
+| je Regel | welche Marke, und wo nötig welche Kennung |
+| `schemas/analyse.py` | `ziel_art: str \| None`, `ziel_id: int \| None` |
+| `frontend/src/lib/analyse/ziel.ts` | **die einzige** Marke→Pfad-Zuordnung |
+
+Das Backend kennt **keine Pfade** — ein Pfad ist eine Eigenschaft der
+Oberfläche, und zwei Wahrheiten darüber wären §5.53. Dass die Marke als
+**Zeichenkette** herausgeht und im Frontend nicht als Zod-Enum geprüft
+wird, ist Absicht: ein neuer Wert aus dem Backend darf `parse` nicht
+werfen. Eine unbekannte Marke ergibt **keinen Knopf**, keinen geratenen
+Pfad (§5.79).
+
+`Vorschlag.__post_init__` hält die Zusicherung: `ZIMMER` und `GERAET`
+brauchen eine `ziel_id`, alle anderen Marken dürfen keine haben. Ohne
+sie entstünde in der Oberfläche `/zimmer/undefined` — eine Kennung zu
+vergessen sieht harmlos aus.
+
+### Zimmer-Links: die Regel sagt, was in der Liste steht
+
+`Regel.betroffene_sind_zimmer` entscheidet, ob `Befund.betroffene`
+Zimmernummern enthält; der Dienst löst sie gegen die Datenlage auf
+`room_id` auf (`Betroffen(text, room_id)`). **Die Anzeige bleibt die
+Nummer** — „12a" ist keine Kennung. Geraten wird nichts: Regel 20
+(Heizbedarf) meldet dort **Tage** („05.12."), und ein Zimmer mit einer
+Nummer, die wie ein Datum aussieht, bekäme bei Textabgleich
+stillschweigend einen falschen Link. Ein Test mit einem Zimmer, das
+buchstäblich „05.12." heißt, hält das fest.
+
+### Die Kachel klickt denselben Zahlenstand weg wie der Reiter
+
+Das Wiederkommen hängt am gespeicherten Zahlenstand („+50 Prozent Zimmer
+oder +20 Punkte Anteil"). Kachel und Karte schicken deshalb **einen**
+Nutzlast-Typ (`Wegklickbar = Pick<Auffaelligkeit, …>`), und der e2e-Test
+prüft den **Rumpf** der Anfrage, nicht dass geklickt wurde. Sonst käme
+derselbe Fall je nach Klickort verschieden wieder.
+
+**Kein „Zurückholen" in der Kachel**, bewusst: eine Kachel mit höchstens
+einer Handvoll Zeilen ist nicht der Ort für eine Liste des
+Ausgeblendeten. Zurückgeholt wird im Reiter, und das Handbuch sagt es.
+
+### Geprüft
+
+| Was | Ergebnis |
+| --- | --- |
+| `tests/test_auffaelligkeiten_regeln.py` | 142, grün (inkl. Marke je Regel und „kein Knopf" bei 5/15/16/20) |
+| `tests/test_auffaelligkeiten_dienst.py` | 32, grün (inkl. „05.12." als Zimmernummer) |
+| `tests/test_api_analyse.py` | grün (Marke geht als Zeichenkette hinaus) |
+| `tests/e2e/analyse-auffaelligkeiten.spec.ts` | **11 von 11**, grün |
+| Mutationsproben Oberfläche | **8 neue, alle rot** |
+
+Die acht Proben: unbekannte Marke ergibt doch einen Pfad · Kennung fällt
+aus dem Gerätepfad · Raumtypen zeigen auf die Geräteliste · Zimmer ohne
+Kennung bekommt doch einen Link · kein Zimmer wird verlinkt · Knopf
+fehlt in der Kachel · „Details" verliert den Unterreiter · Kachel
+schickt einen eigenen Zahlenstand. Dazu die sieben Proben vom 05.12.,
+unverändert rot.
+
+**Suspense-Grenzen:** `/analyse` und
+`/einstellungen/temperaturen-zeiten` lesen jetzt `useSearchParams`
+(`?unterreiter=`, `?reiter=`) und brauchen deshalb eine
+`Suspense`-Grenze — dasselbe Muster wie `app/devices/page.tsx`.
+
+**Handbuch: angepasst** (`seite-analyse.md` und `seite-dashboard.md`,
+beide `stand: 2026-12-06`). Der Satz „Betroffene Zimmer stehen als
+Nummern, **nicht als Link**" stand dort seit dem 05.12. und ist mit
+diesem PR falsch geworden — genau die Klasse §5.77, und deshalb im
+selben PR ersetzt und nicht ergänzt.
+
+---
+
+## Nachtrag 06.12.2026 — Punkt 5 der Review: die Migrationskette, gemessen
+
+Die Review verlangt den Nachweis statt des Satzes „eine Kette, ein
+Kopf". Gegen eine **leere** Datenbank (die flüchtige Test-DB nach
+Neustart, 0 Tabellen) gefahren, `alembic upgrade head`:
+
+```
+0042_tagesplan_fenster -> 0043_event_log_policy
+0043_event_log_policy  -> 0044_datenrate
+0044_datenrate         -> 0045_wetter_tageswerte      (PR A, #455)
+0045_wetter_tageswerte -> 0046_auffaelligkeit_weggeklickt  (dieser PR)
+```
+
+Und die Frage, die der Satz eigentlich beantworten soll:
+
+```
+$ alembic heads
+0046_auffaelligkeit_weggeklickt (head)
+```
+
+**Ein** Kopf, kein zweiter Strang. Die beiden Migrationen des Stapels
+hängen hintereinander und nicht nebeneinander — zwei Köpfe wären erst
+beim Zusammenführen auf `develop` aufgefallen, und dann an einer Stelle,
+an der niemand mehr hinsieht.
+
+Beide Schritte sind **additiv**: 0045 legt zwei Tabellen an, 0046 eine;
+kein `DROP`, kein `RENAME`, kein nachträgliches `NOT NULL` auf einer
+gefüllten Spalte.
+
+---
+
+## Nachtrag 06.12.2026 — die Tipps-Kachel hat 51 e2e-Tests umgelegt
+
+**Gefunden in CI, nicht hier** (Frontend CI `47516174124` auf `bf0354e`,
+05.12.2026): `51 failed, 403 passed`. Der lokale Lauf vom 05.12. war
+grün, weil er die Dateien dieses PRs gefahren hat und nicht die Suite.
+
+Die Meldung nennt in allen 51 Fällen genau **eine** Route:
+
+```
+Error: Ungemockte API-Anfragen — … Jede dieser Routen braucht ein
+page.route() im Test.
+  + "GET /api/v1/analyse/tipps"
+```
+
+Betroffen: `kacheln-gleiche-hoehe` (9), `ok-kacheln-gruen` (23),
+`sprint-14c-dashboard` (14), `sprint-15f-occupancy-import` (5). Keiner
+dieser Tests prüft Tipps — sie prüfen Kachelhöhen, Icon-Farben und die
+Belegungsliste. Die Kachel fragt auf dem Dashboard für **jeden
+Administrator**, und Administrator ist durch die Fixture `angemeldet`
+der Standard der Hülle.
+
+**Derselbe Fall wie am 02.11.2026** (Paketverlust-Kachel, 23 Fehlschläge
+in vier Dateien) und deshalb dieselbe Antwort: eine **Standard-Antwort
+in `tests/e2e/fixtures.ts`** (`tippsStandard`, `auto: true`) mit einer
+**leeren** Liste. Ohne Tipps gibt die Kachel `null` zurück und steht
+nicht im Raster — die Höhen- und Farbtests messen damit dasselbe wie vor
+der Kachel. Vier Mocks in vier Dateien wären eine Liste, die jede
+künftige Spec-Datei mitpflegen muss, und das läuft lautlos auseinander.
+
+Die Grenze des Musters gilt wie beim Paketverlust: nur **lesend**, auf
+**jeder** Seite einer Art, **ohne Zustand**, den ein Test prüfen könnte.
+`analyse-auffaelligkeiten.spec.ts` registriert seine eigene Route samt
+Abruf-Zähler und gewinnt gegen den Standard (Playwright nimmt die
+zuletzt registrierte Route zuerst).
+
+**Gemessen nach der Korrektur:** die vier Dateien 58 von 58 grün, die
+ganze Suite **458 von 458** (`npx playwright test`, 2,5 min). Die 454
+aus CI plus die vier Prüfungen, die dieser Nachtrag an
+`analyse-auffaelligkeiten.spec.ts` mitbringt.
+
+**Die Lehre, und sie ist nicht neu:** ein Lauf über die Dateien des
+eigenen PRs beweist nichts über die Suite. Eine Kachel, die auf einer
+vielbesuchten Seite eine Anfrage mehr stellt, trifft jeden Test, der
+diese Seite öffnet — und der Rückhalt aus `fixtures.ts` meldet das
+absichtlich laut (§5.55-Familie: ein grüner Lauf, der nichts geprüft
+hat).

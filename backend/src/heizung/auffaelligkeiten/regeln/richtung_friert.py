@@ -115,6 +115,11 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                         f"{gegenname} mitgeheizt, die ihn nicht braucht."
                     ),
                     ziel=f"Sollwert {name}",
+                    # Kein Knopf: einen Sollwert **je Himmelsrichtung**
+                    # gibt es nicht. Verstellt wird er je Zimmer oder je
+                    # Raumtyp, und welches von beiden richtig ist, sagt
+                    # dieser Befund nicht. Die betroffenen Zimmer stehen
+                    # als Links darunter — das ist der Weg, den es gibt.
                 ),
                 kategorie=Kategorie.KOMFORT,
                 umfang=Umfang.GRUPPE,
