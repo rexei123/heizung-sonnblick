@@ -3,7 +3,7 @@ titel: Analyse
 kategorie: Die Seiten
 stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV
 rollen: alle
-stand: 2026-12-05
+stand: 2026-12-06
 route: /analyse
 ---
 
@@ -24,9 +24,14 @@ hinter ihm steht.
 
 Eine Zeile je Tag:
 
-- **Innen** — Mittel aller Thermostate, gewichtet mit der Zahl ihrer
-  Meldungen. Ein halb ausgefallenes Thermostat zieht das Mittel damit
-  nicht so stark wie ein vollständiges.
+- **Innen** — die mittlere Zimmertemperatur, in zwei Stufen gerechnet:
+  erst je Zimmer über seine Thermostate, dann über die Zimmer. **Jedes
+  Zimmer zählt einmal**, auch wenn zwei oder drei Fühler darin hängen —
+  wie viele es sind, ist eine Frage der Montage und keine Aussage über
+  das Haus. Innerhalb eines Zimmers wird nach der Zahl der Meldungen
+  gewichtet: ein halb ausgefallener Fühler zieht das Zimmermittel damit
+  nicht so stark wie ein vollständiger. Ein Thermostat **ohne Zimmer**
+  (im Vorrat) zählt nicht mit.
 - **Außen** — aus den Wetterdaten derselben Quelle wie im zweiten
   Unterreiter.
 - **Belegung** — Anteil der belegten Zimmer, mit den Zahlen dahinter.

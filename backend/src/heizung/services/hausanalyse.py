@@ -125,10 +125,9 @@ class Haustag:
     """Ein Ortszeit-Kalendertag des ganzen Hauses."""
 
     tag: date
-    #: Mittel der Thermostat-Messwerte, mit der Zahl der Messwerte je
-    #: Geraet gewichtet — nicht das Mittel der Geraetemittel. Ein
-    #: Thermostat, das halb ausgefallen ist, zaehlt sonst so schwer wie
-    #: ein vollstaendiges.
+    #: Mittel der Zimmertemperaturen — **zweistufig**: erst je Zimmer
+    #: ueber seine Thermostate (nach Zahl der Messwerte gewichtet), dann
+    #: ungewichtet ueber die Zimmer. Siehe ``_INNEN_SQL``.
     innen_mittel_c: Decimal | None
     aussen_mittel_c: Decimal | None
     zimmer_gesamt: int
@@ -158,18 +157,73 @@ class Haustag:
 # Gefiltert wird auf **aktive** Thermostate (Paragraph 5.58): ein
 # ausgemustertes Geraet traegt seine alten Zeilen weiter im Aggregat, und
 # ohne Filter waeren Tage vor einem Tausch mit zwei Geraeten gerechnet.
+#
+# **Das Innen-Mittel ist zweistufig** (Korrektur vom 06.12.2026): erst je
+# Zimmer ueber seine Thermostate, dann ungewichtet ueber die Zimmer.
+#
+# Vorher stand hier ein einziges, mit ``messungen`` gewichtetes Mittel
+# ueber alle Geraete. Das war innerhalb eines Zimmers richtig und
+# darueber hinaus falsch: ein Zimmer mit drei Thermostaten brachte
+# dreimal so viele Messwerte mit wie eines mit einem und zog damit das
+# Hausmittel dreimal so stark. Gemeint ist aber „wie warm ist ein
+# Zimmer im Haus", nicht „wie warm ist ein Thermostat" — die Zimmer sind
+# die Grundmenge, und jedes zaehlt einmal.
+#
+# Innerhalb eines Zimmers bleibt die Gewichtung nach ``messungen``, und
+# zwar aus dem Grund, der vorher fuer das ganze Haus genannt war: ein
+# Thermostat, das halb ausgefallen ist, soll das Zimmermittel nicht so
+# stark ziehen wie ein vollstaendiges. Die alte Begruendung war also
+# nicht falsch, nur auf der falschen Ebene angewandt.
+#
+# **Nebenwirkung, gewollt:** das Innen-Mittel zaehlt nur noch
+# Thermostate, die in einem Zimmer haengen (``room_id IS NOT NULL``).
+# Ein Geraet im Vorrat hat kein Zimmer, kann also in keiner
+# Zimmer-Stufe vorkommen — und eine Schubladen-Temperatur gehoert ohnehin
+# nicht ins Hausmittel. Der Heizbedarf-Index und die Zahl der Messwerte
+# summieren **unveraendert** ueber alle aktiven Thermostate; sonst waere
+# mit dieser Korrektur stillschweigend auch die Energiesignatur
+# verschoben, und die ist eine andere Aussage (Paragraph 5.1).
 _INNEN_SQL = text("""
-    SELECT t.tag,
-           sum(t.temperatur_mittel * t.messungen) / nullif(sum(t.messungen), 0) AS innen,
-           sum(t.ventil_summe) AS ventil_summe,
-           sum(t.ventil_messungen) AS ventil_messungen,
-           sum(t.messungen) AS messungen
-    FROM tageswerte_geraet t
-    JOIN device d ON d.id = t.device_id
-    WHERE t.tag >= :ab AND t.tag < :bis
-      AND d.kind = 'thermostat'
-      AND d.retired_at IS NULL
-    GROUP BY 1
+    WITH geraetetag AS (
+        SELECT t.tag,
+               hz.room_id,
+               t.temperatur_mittel,
+               t.messungen,
+               t.ventil_summe,
+               t.ventil_messungen
+        FROM tageswerte_geraet t
+        JOIN device d ON d.id = t.device_id
+        LEFT JOIN heating_zone hz ON hz.id = d.heating_zone_id
+        WHERE t.tag >= :ab AND t.tag < :bis
+          AND d.kind = 'thermostat'
+          AND d.retired_at IS NULL
+    ), je_zimmer AS (
+        SELECT tag,
+               room_id,
+               sum(temperatur_mittel * messungen) / nullif(sum(messungen), 0) AS innen
+        FROM geraetetag
+        WHERE room_id IS NOT NULL
+        GROUP BY 1, 2
+    ), innen_je_tag AS (
+        SELECT tag, avg(innen) AS innen
+        FROM je_zimmer
+        WHERE innen IS NOT NULL
+        GROUP BY 1
+    ), summen AS (
+        SELECT tag,
+               sum(ventil_summe) AS ventil_summe,
+               sum(ventil_messungen) AS ventil_messungen,
+               sum(messungen) AS messungen
+        FROM geraetetag
+        GROUP BY 1
+    )
+    SELECT s.tag,
+           i.innen,
+           s.ventil_summe,
+           s.ventil_messungen,
+           s.messungen
+    FROM summen s
+    LEFT JOIN innen_je_tag i ON i.tag = s.tag
     ORDER BY 1
 """)
 

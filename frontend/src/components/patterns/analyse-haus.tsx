@@ -116,9 +116,19 @@ export function AnalyseHaus({ bereich }: { bereich: AnalyseBereich }) {
 /**
  * Die Mittel über das Fenster.
  *
- * **Gewichtet mit den Messwerten**, nicht als Mittel der Tagesmittel: ein
- * Tag mit drei Meldungen zählt sonst so schwer wie einer mit dreihundert.
- * Der Index ist eine **Summe** und wird summiert, nicht gemittelt.
+ * **Die Tage werden mit ihren Messwerten gewichtet**, nicht als Mittel
+ * der Tagesmittel: ein Tag mit drei Meldungen zählt sonst so schwer wie
+ * einer mit dreihundert. Der Index ist eine **Summe** und wird summiert,
+ * nicht gemittelt.
+ *
+ * Gewogen werden hier **Tage** — nicht Thermostate. Der Tageswert selbst
+ * ist seit dem 06.12.2026 ein Mittel über die *Zimmer* (erst je Zimmer,
+ * dann über die Zimmer, siehe `hausanalyse._INNEN_SQL`); diese Rechnung
+ * legt die Tage zusammen und sagt dabei, wie gut ein Tag belegt war. Der
+ * Hinweis unter der Zahl nennt deshalb ausdrücklich die Tage: „nach
+ * Messwerten gewichtet" allein wäre nach der Korrektur zweideutig
+ * geworden und hätte wie die alte, falsche Rechnung geklungen
+ * (Paragraph 5.77).
  */
 function Kennzahlen({ daten }: { daten: Hausanalyse }) {
   const k = useMemo(() => {
@@ -161,7 +171,7 @@ function Kennzahlen({ daten }: { daten: Hausanalyse }) {
       <Kennzahl
         bezeichnung="Innen im Mittel"
         wert={zahl(k.innen, 1, " °C")}
-        hinweis="nach Messwerten gewichtet"
+        hinweis="Tage nach Messwerten gewichtet"
         testId="analyse-haus-innen"
       />
       <Kennzahl
