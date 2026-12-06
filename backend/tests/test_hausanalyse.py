@@ -426,6 +426,197 @@ def test_die_einheit_heisst_nicht_kwh() -> None:
     assert hausanalyse.INDEX_EINHEIT == "Ventilstunden-%"
 
 
+# ---------------------------------------------------------------------------
+# Das Innen-Mittel: erst je Zimmer, dann ueber die Zimmer
+# ---------------------------------------------------------------------------
+
+#: Ein eigener Tag fuer den Zwei-Zimmer-Fall. Nicht ``TAG``: dort misst
+#: die Vorrichtung ``haus`` mit, und das Hausmittel kennt keinen Filter
+#: auf „meine Geraete" — es ist das Mittel des ganzen Hauses. Zwei
+#: Vorrichtungen am selben Tag wuerden sich also gegenseitig in die
+#: Rechnung schreiben (Paragraph 5.39).
+TAG_ZWEI = datetime(2026, 11, 10, tzinfo=UTC)
+MITTAG_ZWEI = TAG_ZWEI.replace(hour=11)
+AB_ZWEI = TAG_ZWEI - timedelta(days=1)
+BIS_ZWEI = TAG_ZWEI + timedelta(days=2)
+
+
+@pytest_asyncio.fixture
+async def zwei_zimmer(session: AsyncSession) -> AsyncIterator[dict[str, int]]:
+    """Zwei Zimmer, drei Thermostate: eines hat zwei, eines hat eines.
+
+    Genau diese Ungleichheit ist der Fall, um den es geht — ein Zimmer mit
+    zwei Fuehlern bringt doppelt so viele Messwerte mit.
+
+    schema_constraint: room.number max 20, device.dev_eui max 16,
+    room_type.name max 100 (Paragraph 5.49).
+    """
+    kurz = uuid.uuid4().hex[:8]
+    raumtyp = RoomType(
+        name=f"hz-rt-{kurz}",
+        default_t_occupied=Decimal("22.0"),
+        default_t_vacant=Decimal("18.0"),
+    )
+    session.add(raumtyp)
+    await session.flush()
+
+    kennungen: dict[str, int] = {"room_type": raumtyp.id}
+    zimmer_ids: list[int] = []
+    zonen_ids: list[int] = []
+    geraete_ids: list[int] = []
+    for nr, fuehler in ((1, 2), (2, 1)):
+        zimmer = Room(number=f"hz{nr}-{kurz}", room_type_id=raumtyp.id, floor=nr)
+        session.add(zimmer)
+        await session.flush()
+        zimmer_ids.append(zimmer.id)
+        zone = HeatingZone(room_id=zimmer.id, kind=HeatingZoneKind.BEDROOM, name="Hauptzone")
+        session.add(zone)
+        await session.flush()
+        zonen_ids.append(zone.id)
+        for i in range(fuehler):
+            geraet = Device(
+                dev_eui=f"hz{nr}{i}0000{kurz}",
+                kind=DeviceKind.THERMOSTAT,
+                vendor=DeviceVendor.MCLIMATE,
+                model="vicki",
+                label=f"hz{nr}{i}-{kurz}",
+                heating_zone_id=zone.id,
+            )
+            session.add(geraet)
+            await session.flush()
+            geraete_ids.append(geraet.id)
+            kennungen[f"zimmer{nr}_geraet{i}"] = geraet.id
+    kennungen["zimmer1"] = zimmer_ids[0]
+    kennungen["zimmer2"] = zimmer_ids[1]
+    await session.commit()
+
+    yield kennungen
+
+    for geraet_id in geraete_ids:
+        await session.execute(
+            text("DELETE FROM sensor_reading WHERE device_id = :g"), {"g": geraet_id}
+        )
+        await session.execute(text("DELETE FROM device WHERE id = :g"), {"g": geraet_id})
+    for zone_id in zonen_ids:
+        await session.execute(text("DELETE FROM heating_zone WHERE id = :z"), {"z": zone_id})
+    for zimmer_id in zimmer_ids:
+        await session.execute(text("DELETE FROM room WHERE id = :r"), {"r": zimmer_id})
+    await session.execute(text("DELETE FROM room_type WHERE id = :t"), {"t": raumtyp.id})
+    await session.commit()
+
+
+async def test_das_hausmittel_zaehlt_zimmer_und_nicht_thermostate(
+    session: AsyncSession, zwei_zimmer: dict[str, int]
+) -> None:
+    """Erst je Zimmer, dann ueber die Zimmer — mit drei verschiedenen Zahlen.
+
+    Zimmer 1 hat zwei Thermostate: der erste meldet dreimal 24,0 Grad,
+    der zweite einmal 20,0 Grad. Das Zimmermittel ist damit
+    ``(3 x 24 + 1 x 20) / 4 = 23,0`` — **innerhalb** eines Zimmers wird
+    weiter nach Messwerten gewogen, damit ein halb ausgefallener Fuehler
+    nicht so schwer zaehlt wie ein vollstaendiger. Zimmer 2 hat einen
+    Thermostat mit einem Messwert von 19,0 Grad.
+
+    Richtig ist ``(23,0 + 19,0) / 2 = 21,0``. Die Zahl ist mit Absicht von
+    beiden falschen Rechnungen verschieden:
+
+    * ueber alle fuenf Messwerte gewogen — die Formel bis zum 06.12.2026 —
+      waeren es ``(72 + 20 + 19) / 5 = 22,2``;
+    * ueber die drei Geraetemittel ungewogen ``((24 + 20) / 2 + 19) / 2 =
+      20,5``, also die Gewichtung auf der falschen Ebene weggelassen.
+
+    Ein Test mit gleich vielen Messwerten je Geraet koennte die zweite
+    Verwechslung nicht sehen (Paragraph 5.59, dieselbe Probe).
+    """
+    session.add_all(
+        [
+            _messung(
+                zwei_zimmer["zimmer1_geraet0"],
+                MITTAG_ZWEI + timedelta(minutes=m),
+                ist="24.0",
+                soll="22.0",
+                ventil=50,
+            )
+            for m in (0, 10, 20)
+        ]
+        + [
+            _messung(
+                zwei_zimmer["zimmer1_geraet1"],
+                MITTAG_ZWEI,
+                ist="20.0",
+                soll="22.0",
+                ventil=50,
+            ),
+            _messung(
+                zwei_zimmer["zimmer2_geraet0"],
+                MITTAG_ZWEI,
+                ist="19.0",
+                soll="22.0",
+                ventil=50,
+            ),
+        ]
+    )
+    await session.commit()
+
+    tage = await hausanalyse.lies_haustage(session, ab=AB_ZWEI, bis=BIS_ZWEI)
+    tag = _tag(tage, TAG_ZWEI.date())
+
+    assert tag.innen_mittel_c == Decimal("21.0")
+    #: Die Zahl der Messwerte bleibt die Zahl der Messwerte — die
+    #: Korrektur betrifft das Mittel, nicht die Zaehlung.
+    assert tag.messwerte == 5
+
+
+async def test_ein_geraet_ohne_zimmer_bleibt_aus_dem_hausmittel(
+    session: AsyncSession, zwei_zimmer: dict[str, int]
+) -> None:
+    """Ein Thermostat im Vorrat hat kein Zimmer und damit keine Stimme.
+
+    Das ist die gewollte Nebenwirkung der Zwei-Stufen-Rechnung: wer kein
+    Zimmer hat, kommt in keiner Zimmer-Stufe vor. Vorher ging seine
+    Schubladen-Temperatur ins Hausmittel ein.
+
+    Der **Heizbedarf-Index** zaehlt ihn weiter mit: die Korrektur sollte
+    das Mittel richtigstellen und nicht gleichzeitig die Energiesignatur
+    verschieben (Paragraph 5.1).
+    """
+    kurz = uuid.uuid4().hex[:8]
+    vorrat = Device(
+        dev_eui=f"hzv00000{kurz}",
+        kind=DeviceKind.THERMOSTAT,
+        vendor=DeviceVendor.MCLIMATE,
+        model="vicki",
+        label=f"hzv-{kurz}",
+        heating_zone_id=None,
+    )
+    session.add(vorrat)
+    await session.flush()
+    session.add_all(
+        [
+            _messung(
+                zwei_zimmer["zimmer1_geraet0"], MITTAG_ZWEI, ist="22.0", soll="22.0", ventil=50
+            ),
+            _messung(
+                zwei_zimmer["zimmer2_geraet0"], MITTAG_ZWEI, ist="20.0", soll="22.0", ventil=50
+            ),
+            _messung(vorrat.id, MITTAG_ZWEI, ist="5.0", soll="22.0", ventil=50),
+        ]
+    )
+    await session.commit()
+    try:
+        tage = await hausanalyse.lies_haustage(session, ab=AB_ZWEI, bis=BIS_ZWEI)
+        tag = _tag(tage, TAG_ZWEI.date())
+
+        assert tag.innen_mittel_c == Decimal("21.0")
+        assert tag.messwerte == 3
+    finally:
+        await session.execute(
+            text("DELETE FROM sensor_reading WHERE device_id = :g"), {"g": vorrat.id}
+        )
+        await session.execute(text("DELETE FROM device WHERE id = :g"), {"g": vorrat.id})
+        await session.commit()
+
+
 def _tag(tage: list[hausanalyse.Haustag], gesucht: object) -> hausanalyse.Haustag:
     treffer = [t for t in tage if t.tag == gesucht]
     assert treffer, f"Tag {gesucht} fehlt in {[t.tag for t in tage]}"

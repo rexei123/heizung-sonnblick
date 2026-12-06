@@ -24,9 +24,14 @@ hinter ihm steht.
 
 Eine Zeile je Tag:
 
-- **Innen** — Mittel aller Thermostate, gewichtet mit der Zahl ihrer
-  Meldungen. Ein halb ausgefallenes Thermostat zieht das Mittel damit
-  nicht so stark wie ein vollständiges.
+- **Innen** — die mittlere Zimmertemperatur, in zwei Stufen gerechnet:
+  erst je Zimmer über seine Thermostate, dann über die Zimmer. **Jedes
+  Zimmer zählt einmal**, auch wenn zwei oder drei Fühler darin hängen —
+  wie viele es sind, ist eine Frage der Montage und keine Aussage über
+  das Haus. Innerhalb eines Zimmers wird nach der Zahl der Meldungen
+  gewichtet: ein halb ausgefallener Fühler zieht das Zimmermittel damit
+  nicht so stark wie ein vollständiger. Ein Thermostat **ohne Zimmer**
+  (im Vorrat) zählt nicht mit.
 - **Außen** — aus den Wetterdaten derselben Quelle wie im zweiten
   Unterreiter.
 - **Belegung** — Anteil der belegten Zimmer, mit den Zahlen dahinter.
@@ -99,6 +104,11 @@ wechseln und zurückkommen.
 also beim selben Wetter. Der Satz dazu steht über der Tabelle, weil er
 zur Zahl gehört: ein freies Zimmer auf 18 °C würde eine Etage sonst
 sparsam aussehen lassen, ohne dass dort jemand sparsam geheizt hat.
+
+**Auch die Innentemperatur zählt Zimmer und nicht Fühler**: erst das
+Mittel je Zimmer, dann über die Zimmer der Gruppe. Ein Zimmer mit zwei
+Thermostaten bringt doppelt so viele Messwerte mit wie eines mit einem —
+es wäre sonst doppelt so laut.
 
 **Heizbedarf je Zimmer, nicht als Summe.** Sonst hätte die Etage mit den
 meisten Zimmern immer den höchsten Wert, und der Vergleich würde die
