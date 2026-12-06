@@ -947,7 +947,17 @@ async def delete_room(
             # wenn die Sperre eines Tages anders gezogen wird.
             "mit_geloescht": mitgeht,
         },
-        new_value=None,
+        # ``{"deleted": True}`` und nicht ``None``, wie ``users.py`` beim
+        # Loeschen eines Benutzers. Der Unterschied ist nicht kosmetisch:
+        # ``new_value`` ist ``JSONB NOT NULL``, und SQLAlchemy schreibt
+        # Python-``None`` dort als **JSON-null** (``JSON.none_as_null`` ist
+        # standardmaessig ``False``). Die Zeile entsteht also — sie sagt
+        # aber nichts, und die Annotation ``BusinessAudit.new_value``
+        # schliesst ``None`` aus. Ein Wert, der die Annotation erfuellt und
+        # den Vorgang nennt, loest beides an der einzigen Stelle, an der es
+        # auftrat (Paragraph 5.53: nicht zwei Schreibweisen fuer denselben
+        # Vorgang).
+        new_value={"deleted": True},
     )
 
     await session.delete(room)

@@ -340,6 +340,16 @@ async def test_die_audit_zeile_nennt_die_zahlen_und_ueberlebt(
     assert mit["event_log"] == 0
     assert mit["manual_override"] == 0
     assert mit["occupancy"] == 0
+    # ``new_value`` nennt den Vorgang (Korrektur vom 06.12.2026). Vorher
+    # stand dort Python-``None``, und das landet in einer ``JSONB``-Spalte
+    # als **JSON-null**: die Zeile entsteht, sagt aber nichts, und die
+    # Annotation ``BusinessAudit.new_value`` schliesst ``None`` aus. Ein
+    # Rueckfall auf ``None`` faellt hier an ``isinstance`` auf — ein
+    # Vergleich auf Gleichheit allein waere gegen JSON-null gruen
+    # geblieben, wenn jemand den Wert spaeter weglaesst.
+    neu = zeile.new_value
+    assert isinstance(neu, dict), f"new_value ist keine Abbildung: {neu!r}"
+    assert neu == {"deleted": True}
 
 
 async def test_ein_zimmer_mit_verlauf_wird_nicht_geloescht(
