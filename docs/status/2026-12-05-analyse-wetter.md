@@ -214,3 +214,47 @@ kein `DROP`, kein `RENAME`, kein nachträgliches `NOT NULL`).
 **Handbuch: angepasst** (`seite-analyse.md`, aus
 `seite-temperaturverlauf.md` fortgeschrieben; Route und Zuordnung
 umgestellt).
+
+---
+
+## Nachtrag 06.12.2026 — Punkt 4 der Review: das Hausmittel zählt Zimmer
+
+Die Review verlangt, die **Ø Innentemperatur** nicht nach der Zahl der
+Meldungen zu wiegen. Ein Zimmer mit drei Thermostaten wog bisher
+dreifach, eines mit einem einfach — das Mittel beschrieb damit die
+Geräteverteilung des Hauses und nicht das Haus.
+
+**Geändert, zweistufig** (`backend/src/heizung/services/hausanalyse.py`,
+`_INNEN_SQL`): zuerst je Zimmer über seine Thermostate, **dort weiter
+nach Messungen gewichtet**, dann **ungewogen** über die Zimmer. Beide
+Stufen haben ihren eigenen Grund, und beide bleiben stehen:
+
+* **Im Zimmer** wiegt die Messzahl weiter, weil ein halb ausgefallener
+  Fühler sonst so viel zählt wie ein vollständiger. Das war die
+  Begründung der ersten Fassung, und sie gilt unverändert — nur eben
+  auf der Ebene, auf der sie stimmt.
+* **Über die Zimmer** wiegt nichts, weil jedes Zimmer ein Zimmer ist.
+
+**Beabsichtigte Nebenwirkung, benannt:** die Zwischenstufe gruppiert auf
+`room_id`, und ein Thermostat ohne Zimmer (Pool, Lager) fällt damit aus
+dem Mittel. Das ist richtig — es ist kein Zimmer. Der Heizbedarfs-Index
+und die Summe `messwerte` rechnen bewusst **weiter über alle aktiven
+Thermostate**, damit die Energiesignatur sich durch eine Korrektur am
+Mittelwert nicht verschiebt (§5.1: ein Thema je Änderung).
+
+**Belegt mit echten Daten:** zwei neue Tests in
+`backend/tests/test_hausanalyse.py` — ein Zimmer mit zwei Thermostaten
+(3× 24,0 °C und 1× 20,0 °C → 23,0 °C) neben einem mit einem (19,0 °C)
+ergibt **21,0 °C**. Die alte Rechnung ergab 22,2 °C, eine durchgehend
+ungewogene 20,5 °C; beide Zahlen stehen als Kommentar im Test, damit ein
+Rückfall in die eine **oder** die andere Richtung auffällt. Der zweite
+Test hält fest, dass ein Gerät ohne Zimmer das Mittel nicht bewegt,
+`messwerte` aber schon.
+
+**Mutationsproben:** 3 für diese Datei (wieder nach Messungen wiegen /
+die Gewichtung im Zimmer fallen lassen / den Zimmer-Filter fallen
+lassen) — alle drei rot.
+
+**Handbuch: angepasst** (`seite-analyse.md`, Punkt „Innen": zwei Stufen,
+jedes Zimmer zählt einmal, Pool-Thermostate bleiben draußen;
+`stand: 2026-12-06`).
