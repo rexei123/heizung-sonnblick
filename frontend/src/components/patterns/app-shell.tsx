@@ -105,11 +105,10 @@ const NAV: NavGroup[] = [
   {
     label: "Analyse",
     items: [
-      {
-        href: "/analyse/temperaturverlauf",
-        label: "Temperaturverlauf",
-        icon: "monitoring",
-      },
+      // 05.12.2026: hiess „Temperaturverlauf" und zeigte eine leere
+      // Seite. Der Reiter heisst jetzt „Analyse" und hat Unterreiter
+      // (Spezifikation vom 05.12.2026).
+      { href: "/analyse", label: "Analyse", icon: "monitoring" },
     ],
   },
   {
