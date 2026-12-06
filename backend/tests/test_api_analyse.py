@@ -148,7 +148,15 @@ async def _login(client: httpx.AsyncClient, email: str, password: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("pfad", ["/api/v1/analyse/haus", "/api/v1/analyse/wetter-energie"])
+@pytest.mark.parametrize(
+    "pfad",
+    [
+        "/api/v1/analyse/haus",
+        "/api/v1/analyse/wetter-energie",
+        "/api/v1/analyse/vergleich",
+        "/api/v1/analyse/ventile",
+    ],
+)
 async def test_ohne_anmeldung_401(http_client: httpx.AsyncClient, pfad: str) -> None:
     http_client.cookies.clear()
     resp = await http_client.get(pfad)
@@ -164,7 +172,12 @@ async def test_mitarbeiter_darf_die_analyse_sehen(
     ist es nicht, und das ist eine Entscheidung, die ein Test festhaelt.
     """
     await _login(http_client, users["mitarbeiter"], users["password"])
-    for pfad in ("/api/v1/analyse/haus", "/api/v1/analyse/wetter-energie"):
+    for pfad in (
+        "/api/v1/analyse/haus",
+        "/api/v1/analyse/wetter-energie",
+        "/api/v1/analyse/vergleich",
+        "/api/v1/analyse/ventile",
+    ):
         resp = await http_client.get(pfad)
         assert resp.status_code == 200, resp.text
 
@@ -272,3 +285,125 @@ async def test_die_csv_kommt_mit_semikolon_bom_und_zone(
     assert "Ventilstunden-%" in kopf
     assert "kWh" in kopf, "die Panel-Spalte ist eine echte kWh-Spalte"
     assert "Heizbedarf-Index (kWh" not in kopf, "der Index ist nie kWh"
+
+
+# ---------------------------------------------------------------------------
+# Vergleich (Unterreiter 3)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("gruppierung", ["etage", "himmelsrichtung", "raumtyp"])
+async def test_alle_drei_gruppierungen_antworten(
+    http_client: httpx.AsyncClient, users: dict[str, str], gruppierung: str
+) -> None:
+    """Drei Gruppierungen, und die Antwort sagt, welche es war.
+
+    Die Oberflaeche halt den gewaehlten Knopf aus der Antwort fest und
+    nicht aus ihrem eigenen Zustand: sonst zeigt sie bei einer langsamen
+    Antwort die Zahlen der einen Gruppierung unter der Beschriftung der
+    anderen.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    resp = await http_client.get(f"/api/v1/analyse/vergleich?gruppierung={gruppierung}")
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["gruppierung"] == gruppierung
+    assert body["index_einheit"] == "Ventilstunden-%"
+    for gruppe in body["gruppen"]:
+        assert gruppe["bezeichnung"], "jede Gruppe hat eine lesbare Beschriftung"
+
+
+async def test_eine_unbekannte_gruppierung_wird_abgewiesen(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """``gruppierung=farbe`` ist 422 und nicht stillschweigend „Etage".
+
+    Die Gruppierung geht in eine Spaltenauswahl ein; ein stiller
+    Standardwert waere eine Antwort auf eine andere Frage.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    resp = await http_client.get("/api/v1/analyse/vergleich?gruppierung=farbe")
+    assert resp.status_code == 422
+
+
+async def test_der_vorbehalt_reist_mit_der_zahl(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Dass nur belegte Zimmer eingehen, steht **in der Antwort**.
+
+    Eine Fussnote in der Oberflaeche laeuft von der Zahl weg, sobald sich
+    die Bedingung aendert (Paragraph 5.77). Der Satz kommt deshalb aus
+    derselben Quelle wie die Werte.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/vergleich")).json()
+
+    assert "belegt" in body["bedingung"].lower()
+    assert "je Zimmer" in body["bedingung"]
+
+
+# ---------------------------------------------------------------------------
+# Ventile (Unterreiter 4)
+# ---------------------------------------------------------------------------
+
+
+async def test_die_ventil_schwellen_kommen_aus_der_antwort(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Die Oberflaeche beschriftet „>= 90 % offen" nicht selbst.
+
+    Alle vier Schwellen stehen in der Antwort und stammen aus
+    ``config.py``. Eine getippte Schwelle ist nach dem ersten
+    Nachjustieren genau dort falsch, wo sie erklaeren soll.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/ventile")).json()
+    settings = get_settings()
+
+    assert body["limit_pct"] == settings.ventil_limit_pct
+    assert body["zu_pct"] == settings.ventil_zu_pct
+    assert body["schwelle_anteil_pct"] == settings.ventil_anteil_pct
+    assert float(body["zu_warm_delta_k"]) == float(settings.zu_warm_delta_k)
+
+
+async def test_die_ursachen_stehen_vollstaendig_in_der_antwort(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Vier Ursachen fuer „zu warm ohne Heizen" — und keine Auswahl.
+
+    Welche es ist, sieht man am Haus. Die Antwort nennt deshalb alle vier
+    und ueberlaesst der Oberflaeche keine Reihenfolge nach
+    Wahrscheinlichkeit.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/ventile")).json()
+
+    assert body["zu_warm_ursachen"] == [
+        "Sonne",
+        "Nachbarwärme",
+        "Steigleitung",
+        "Ventil schließt nicht",
+    ]
+
+
+async def test_die_listen_halten_ihre_schwelle_ein(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Keine Zeile unter der Schwelle, und „nie am Limit" ist nicht „verfehlt".
+
+    Die zweite Haelfte ist der Punkt: ``soll_erreicht`` darf in der Liste
+    ``null`` sein (war nie am Limit) — ein ``false`` waere ein Befund,
+    den es nicht gibt.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/ventile")).json()
+    schwelle = body["schwelle_anteil_pct"]
+
+    for zeile in body["am_limit"]:
+        assert zeile["anteil_limit_pct"] >= schwelle
+        assert zeile["soll_erreicht"] in (True, False, None)
+    for zeile in body["zu_warm"]:
+        assert zeile["anteil_zu_warm_pct"] >= schwelle
+        assert zeile["zimmer"], "jede Zeile nennt ihr Zimmer"
+        assert zeile["zone"], "und ihre Zone — zwei Heizkoerper je Zone sind moeglich"

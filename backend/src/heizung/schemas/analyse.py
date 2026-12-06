@@ -119,3 +119,85 @@ class WetterEnergieRead(BaseModel):
     #: ``None``, solange nicht genug Tage vorliegen. Die Oberflaeche zeigt
     #: dann den Hinweis aus ``stand``.
     signatur: EnergiesignaturRead | None
+
+
+class VergleichsgruppeRead(BaseModel):
+    """Eine Gruppe im Vergleich (Unterreiter 3)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    schluessel: str
+    bezeichnung: str
+    zimmer: int
+    zimmer_mit_daten: int
+    innen_mittel_c: Decimal | None
+    #: Ventilstunden-Prozent **je Zimmer**, nie als Summe. Eine Etage mit
+    #: zwanzig Zimmern hat sonst immer den hoechsten Wert.
+    heizbedarf_index_je_zimmer: Decimal | None
+    komfortquote_pct: int | None
+    uebersteuerungen_hoch: int
+    uebersteuerungen_runter: int
+    #: Uebersteuerungen ohne auffindbaren damaligen Sollwert. Stehen
+    #: getrennt, weil sie weder „hoch" noch „runter" sind.
+    ohne_richtung: int
+    messwerte: int
+
+
+class VergleichRead(BaseModel):
+    """Unterreiter „Vergleich"."""
+
+    bereich: str
+    von: date
+    bis: date
+    gruppierung: str
+    index_einheit: str
+    #: Dass nur **belegte** Messwerte eingehen, steht als Satz in der
+    #: Antwort und nicht in der Oberflaeche: der Vorbehalt gehoert zur
+    #: Zahl, und eine getippte Fussnote laeuft von ihr weg.
+    bedingung: str
+    gruppen: list[VergleichsgruppeRead]
+
+
+class VentilzeileRead(BaseModel):
+    """Ein Thermostat in einer der zwei Ventil-Listen (Unterreiter 4)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    device_id: int
+    dev_eui: str
+    etikett: str
+    room_id: int
+    zimmer: str
+    zone_id: int
+    zone: str
+    messwerte: int
+    messwerte_belegt: int
+    oeffnung_mittel_pct: int | None
+    anteil_limit_pct: int | None
+    anteil_zu_warm_pct: int | None
+    soll_anteil_am_limit_pct: int | None
+    #: ``None`` heisst „war nie am Limit", nicht „verfehlt".
+    soll_erreicht: bool | None
+    zu_warm_delta_k: Decimal | None
+
+
+class VentileRead(BaseModel):
+    """Unterreiter „Ventile": zwei Listen, zwei Fragen."""
+
+    bereich: str
+    von: date
+    bis: date
+    #: Ab welchem Zeitanteil ein Geraet in einer Liste steht.
+    schwelle_anteil_pct: int
+    #: Ab welchem Anteil der Messwerte am Limit das Soll als dort
+    #: erreicht gilt. Eigene Zahl: die eine entscheidet ueber die Liste,
+    #: die andere ueber das Urteil in ihr.
+    schwelle_soll_pct: int
+    limit_pct: int
+    zu_pct: int
+    zu_warm_delta_k: Decimal
+    am_limit: list[VentilzeileRead]
+    zu_warm: list[VentilzeileRead]
+    #: Die Ursachen, die bei „zu warm ohne Heizen" in Frage kommen — eine
+    #: Liste und keine Vermutung.
+    zu_warm_ursachen: list[str]

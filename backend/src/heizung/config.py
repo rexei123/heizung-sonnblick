@@ -841,6 +841,51 @@ class Settings(BaseSettings):
     #: obwohl die Liste ihn meldet (Paragraph 5.53).
     signatur_ausreisser_pct: Decimal = Decimal("20.0")
 
+    # ---------------------------------------------------------------
+    # Ventile (Spezifikation B4; dieselben Zahlen entscheiden spaeter
+    # die Auffaelligkeiten 14 und 16)
+    # ---------------------------------------------------------------
+
+    #: Ab welcher Oeffnung ein Ventil als **am Limit** gilt, in Prozent.
+    #: Vorgabe 90 — die Spezifikation vom 05.12.2026.
+    ventil_limit_pct: int = 90
+
+    #: Bis zu welcher Oeffnung ein Ventil als **zu** gilt, in Prozent.
+    #: Vorgabe 5 und nicht 0: die Vicki meldet in Ruhe gelegentlich 1 bis
+    #: 3 Prozent, und ein Grenzwert von 0 wuerde genau die Zimmer
+    #: uebersehen, um die es geht.
+    ventil_zu_pct: int = 5
+
+    #: Wie weit **ueber** dem Soll ein Zimmer liegen muss, damit „zu warm
+    #: ohne Heizen" zutrifft. Vorgabe 1,0 K.
+    #:
+    #: Nicht dieselbe Zahl wie ``komfort_toleranz_k``: die toleriert nach
+    #: **unten** (Komfort), diese misst nach **oben** (Verschwendung).
+    #: Eine gemeinsame Zahl waere bequem und wuerde beim ersten
+    #: Nachjustieren die jeweils andere Aussage mitverschieben.
+    zu_warm_delta_k: Decimal = Decimal("1.0")
+
+    #: Welcher **Zeitanteil** die Bedingung erfuellen muss, damit ein
+    #: Geraet in einer der zwei Listen steht, in Prozent. Vorgabe 50 —
+    #: die Spezifikation (Regel 14 und 16).
+    ventil_anteil_pct: int = 50
+
+    #: Ab welchem Anteil der Messwerte **am Limit** das Soll als dort
+    #: erreicht gilt, in Prozent. Vorgabe 50.
+    #:
+    #: **Eine eigene Zahl und nicht ``ventil_anteil_pct``**, obwohl beide
+    #: bei 50 beginnen. Die eine entscheidet, ob ein Geraet in der Liste
+    #: **steht**, die andere, wie es dort **beurteilt** wird. Ein Haus,
+    #: das die Liste kuerzer haben will, dreht die erste hoch — und wuerde
+    #: mit einer gemeinsamen Zahl stillschweigend auch das Urteil
+    #: verschaerfen, ohne es zu merken (Paragraph 5.77: zwei Aussagen an
+    #: einem Schalter).
+    #:
+    #: Die Spezifikation nennt diese Schwelle nicht; sie nennt nur „Soll
+    #: erreicht ja/nein". Ein Anteil ist noetig, weil das Urteil ueber
+    #: viele Messwerte entsteht und nicht ueber einen.
+    ventil_soll_anteil_pct: int = 50
+
     @field_validator("platte_warn_prozent", mode="after")
     @classmethod
     def _platte_grenze_ist_ein_prozentsatz(cls, wert: int) -> int:

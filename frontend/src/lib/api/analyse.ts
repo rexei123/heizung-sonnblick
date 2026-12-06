@@ -174,3 +174,122 @@ export async function fetchWetterEnergie(
 export function hausanalyseCsvPfad(bereich: AnalyseBereich): string {
   return `/api/v1/analyse/haus.csv?range=${bereich}`;
 }
+
+/* ------------------------------------------------------------------ *
+ * Vergleich (Unterreiter 3)
+ * ------------------------------------------------------------------ */
+
+/** Die drei Gruppierungen. Die Reihenfolge ist die der Knöpfe. */
+export const GRUPPIERUNGEN = ["etage", "himmelsrichtung", "raumtyp"] as const;
+
+export type Gruppierung = (typeof GRUPPIERUNGEN)[number];
+
+export const GRUPPIERUNG_TEXT: Record<Gruppierung, string> = {
+  etage: "Etage",
+  himmelsrichtung: "Himmelsrichtung",
+  raumtyp: "Raumtyp",
+};
+
+export const vergleichsgruppeSchema = z.object({
+  schluessel: z.string(),
+  bezeichnung: z.string(),
+  zimmer: z.number(),
+  zimmer_mit_daten: z.number(),
+  innen_mittel_c: dezimal,
+  /** Ventilstunden-Prozent **je Zimmer**, nie als Summe. */
+  heizbedarf_index_je_zimmer: dezimal,
+  komfortquote_pct: z.number().nullable(),
+  uebersteuerungen_hoch: z.number(),
+  uebersteuerungen_runter: z.number(),
+  /**
+   * Übersteuerungen ohne auffindbaren damaligen Sollwert. Eigene Spalte,
+   * weil sie weder „hoch" noch „runter" sind — eine Zuordnung wäre
+   * geraten.
+   */
+  ohne_richtung: z.number(),
+  messwerte: z.number(),
+});
+
+export const vergleichSchema = z.object({
+  bereich: z.enum(ANALYSE_BEREICHE),
+  von: z.string(),
+  bis: z.string(),
+  gruppierung: z.enum(GRUPPIERUNGEN),
+  index_einheit: z.string(),
+  /**
+   * Der Vorbehalt zur Zahl, **aus der Antwort**. Nicht hier getippt: er
+   * gehört zur Zahl und läuft von ihr weg, sobald sich die Bedingung im
+   * Backend ändert (§5.77).
+   */
+  bedingung: z.string(),
+  gruppen: z.array(vergleichsgruppeSchema),
+});
+
+/* ------------------------------------------------------------------ *
+ * Ventile (Unterreiter 4)
+ * ------------------------------------------------------------------ */
+
+export const ventilzeileSchema = z.object({
+  device_id: z.number(),
+  dev_eui: z.string(),
+  etikett: z.string(),
+  room_id: z.number(),
+  zimmer: z.string(),
+  zone_id: z.number(),
+  zone: z.string(),
+  messwerte: z.number(),
+  messwerte_belegt: z.number(),
+  oeffnung_mittel_pct: z.number().nullable(),
+  anteil_limit_pct: z.number().nullable(),
+  anteil_zu_warm_pct: z.number().nullable(),
+  soll_anteil_am_limit_pct: z.number().nullable(),
+  /**
+   * `null` heißt „war nie am Limit", nicht „verfehlt". Die Anzeige muss
+   * das trennen — ein „verfehlt" wäre ein Befund, den es nicht gibt.
+   */
+  soll_erreicht: z.boolean().nullable(),
+  zu_warm_delta_k: dezimal,
+});
+
+export const ventileSchema = z.object({
+  bereich: z.enum(ANALYSE_BEREICHE),
+  von: z.string(),
+  bis: z.string(),
+  /** Ab welchem Zeitanteil ein Gerät in einer Liste steht. */
+  schwelle_anteil_pct: z.number(),
+  /**
+   * Ab welchem Anteil der Messwerte **am Limit** das Soll als dort
+   * erreicht gilt. Eigene Zahl, obwohl sie beim selben Wert beginnt: die
+   * eine entscheidet über die Liste, die andere über das Urteil in ihr.
+   */
+  schwelle_soll_pct: z.number(),
+  limit_pct: z.number(),
+  zu_pct: z.number(),
+  zu_warm_delta_k: dezimalPflicht,
+  am_limit: z.array(ventilzeileSchema),
+  zu_warm: z.array(ventilzeileSchema),
+  /** Alle vier Ursachen — eine Liste und keine Vermutung. */
+  zu_warm_ursachen: z.array(z.string()),
+});
+
+export type Vergleich = z.infer<typeof vergleichSchema>;
+export type Vergleichsgruppe = z.infer<typeof vergleichsgruppeSchema>;
+export type Ventile = z.infer<typeof ventileSchema>;
+export type Ventilzeile = z.infer<typeof ventilzeileSchema>;
+
+export async function fetchVergleich(
+  bereich: AnalyseBereich,
+  gruppierung: Gruppierung,
+): Promise<Vergleich> {
+  const daten = await apiClient.get<unknown>(
+    `/api/v1/analyse/vergleich?range=${bereich}&gruppierung=${gruppierung}`,
+  );
+  return vergleichSchema.parse(daten);
+}
+
+export async function fetchVentile(bereich: AnalyseBereich): Promise<Ventile> {
+  const daten = await apiClient.get<unknown>(
+    `/api/v1/analyse/ventile?range=${bereich}`,
+  );
+  return ventileSchema.parse(daten);
+}
