@@ -85,6 +85,12 @@ async def _policy_angehalten(_migrate_db: None) -> AsyncIterator[None]:
     Im ``finally`` geht er wieder an. Bricht ein Lauf vorher ab, bleibt
     er in der **Test**-Datenbank angehalten; ``test_event_log_policy``
     sagt in seiner Fehlermeldung, wie man ihn weckt.
+
+    **Dieses Anhalten genuegt allein nicht**, und das war die Ursache des
+    fluechtigen Laufs vom 06.12.2026: es wirkt erst ab dem Beginn dieses
+    Moduls, und was der Auftrag **vorher** verdichtet hat, nimmt es nicht
+    zurueck. Den Zustand stellt deshalb ``alte_zeilen`` her — dort steht
+    der Hergang.
     """
     if not DATABASE_URL:
         yield
@@ -182,17 +188,95 @@ def test_die_vorgabe_ist_der_trockenlauf(monkeypatch: pytest.MonkeyPatch) -> Non
 # ---------------------------------------------------------------------------
 
 
+#: Wie weit die Zeilen der Fixture zurueckliegen.
+#:
+#: **Zweiundzwanzig, nicht zwanzig** (korrigiert am 06.12.2026). Das
+#: Werkzeug sieht einen Chunk, wenn dessen **Ende** vor mehr als 14 Tagen
+#: liegt. Das Chunk-Intervall ist sieben Tage (Migration ``0003b``), und
+#: die Grenzen liegen an Vielfachen von sieben Tagen **seit der Epoche** —
+#: nicht relativ zum Einfuegen. Das Ende des Chunks liegt also bis zu
+#: sieben Tage **nach** der eingefuegten Zeit; erst jenseits von 21 Tagen
+#: ist es in jedem Fall jenseits der Grenze.
+#:
+#: Mit zwanzig Tagen fiel die Fixture an **einem von sieben** Kalendertagen
+#: in den jungen Bereich, und der erste solche Tag war auf den Tag
+#: berechenbar: der **09.12.2026** (gerechnet gegen die Testdatenbank am
+#: 06.12.2026 — das Chunk-Ende haette dann auf dem 26.11. gelegen, die
+#: Grenze auf dem 25.11.). Rot geworden waeren
+#: ``test_die_chunk_groesse_steht_nicht_auf_null`` und
+#: ``test_die_groesse_nach_dem_lauf_kommt_aus_dem_internen_chunk``, ohne
+#: dass jemand eine Zeile geaendert haette.
+#:
+#: Zweiundzwanzig ist einundzwanzig mit einem Tag Luft. Ein Wert genau auf
+#: der Grenze pruefte, wie der Vergleich rundet, nicht was das Werkzeug tut
+#: (Paragraph 5.59).
+TAGE_ZURUECK = 22
+
+
+async def _alle_chunks_auspacken(session: AsyncSession) -> int:
+    """Packt jeden verdichteten Chunk von ``event_log`` aus; gibt deren Zahl zurueck.
+
+    **Nur wenn es etwas auszupacken gibt.** ``decompress_chunk`` bricht auf
+    einer Tabelle ohne eingeschaltete Verdichtung mit „missing
+    columnstore-enabled hypertable" ab, und das war der Fehler im
+    Aufraeumen des Trockenlauf-Tests, der gar nichts verdichtet.
+    """
+    verdichtet = await session.scalar(
+        text(
+            "SELECT count(*) FROM timescaledb_information.chunks "
+            "WHERE hypertable_name = 'event_log' AND is_compressed"
+        )
+    )
+    if not verdichtet:
+        return 0
+    await session.execute(
+        text("SELECT decompress_chunk(c, if_compressed => true) FROM show_chunks('event_log') c")
+    )
+    await session.commit()
+    return int(verdichtet)
+
+
 @pytest_asyncio.fixture
 async def alte_zeilen(setup_engine: AsyncEngine) -> AsyncIterator[int]:
-    """Ein Zimmer mit Trace-Zeilen, die **20 Tage** zurueckliegen.
+    """Ein Zimmer mit Trace-Zeilen, die ``TAGE_ZURUECK`` Tage zurueckliegen.
 
-    Zwanzig Tage: jenseits der Vorgabe von 14, also im Zugriff des
-    Werkzeugs, und in einem Chunk, in den der laufende Betrieb nicht mehr
-    schreibt.
+    Jenseits der Vorgabe von 14, also im Zugriff des Werkzeugs, und in
+    einem Chunk, in den der laufende Betrieb nicht mehr schreibt. Warum
+    die Zahl 22 ist und nicht 20, steht an der Konstante.
+
+    **Ausgepackt wird am Anfang und am Ende** (06.12.2026). Am Ende, damit
+    diese Datei keinen verdichteten Rest hinterlaesst (Paragraph 5.39) —
+    und am Anfang, weil sie nicht die einzige Stelle ist, die ``event_log``
+    verdichtet: Migration ``0043`` legt einen **Auftrag** dafuer an, und der
+    laeuft im Hintergrund der Datenbank.
+
+    ``_policy_angehalten`` haelt ihn fuer die Dauer dieses Moduls an, und
+    das genuegt **nicht**. Der Auftrag kann **vor** dem Modul gelaufen
+    sein; was er dann verdichtet hat, macht kein Anhalten rueckgaengig. Und
+    er hat in dieser Datenbank etwas zu tun, auch wenn ``event_log`` leer
+    ist: leere alte Chunks aus frueheren Laeufen bleiben stehen (gemessen
+    am 06.12.2026: null Zeilen, zwei Chunks jenseits der Grenze).
+
+    **So entstand der fluechtige Lauf vom 06.12.2026.** Der Container
+    stand ueber Nacht; beim Start um 06:06 UTC war der Auftrag seit 03:00
+    faellig, der Planer startete ihn zwoelf Sekunden spaeter (gemessen),
+    und er verdichtete die beiden leeren Altchunks. Der Gesamtlauf um
+    06:37 fand sie vor: ``test_der_trockenlauf_aendert_nichts`` rot, alle
+    uebrigen gruen — weil das Aufraeumen hier danach auspackte. Der
+    identische zweite Lauf war gruen. Was die Nachschau zusaetzlich
+    erschwert hat: ``test_migrations_roundtrip`` legt die Policy spaeter im
+    Lauf **neu** an, und damit steht der Auftrag hinterher auf
+    ``total_runs = 0`` — die Zahlen entlasten einen Auftrag, den es zur
+    Tatzeit nicht mehr gibt.
     """
     maker = async_sessionmaker(setup_engine, expire_on_commit=False)
     short = uuid.uuid4().hex[:6]
-    basis = datetime.now(tz=UTC) - timedelta(days=20)
+    basis = datetime.now(tz=UTC) - timedelta(days=TAGE_ZURUECK)
+
+    async with maker() as session:
+        # Der Zustand, den die Tests dieser Datei zusichern, ist „kein
+        # Chunk verdichtet". Hergestellt wird er hier, nicht angenommen.
+        await _alle_chunks_auspacken(session)
 
     async with maker() as session:
         rt = RoomType(name=f"{PREFIX}-rt-{short}", default_t_occupied=Decimal("22.0"))
@@ -226,26 +310,7 @@ async def alte_zeilen(setup_engine: AsyncEngine) -> AsyncIterator[int]:
         async with maker() as session:
             # Erst auspacken: aus einem verdichteten Chunk zu loeschen
             # ist teuer und im Aufraeumen unnoetig.
-            #
-            # **Nur wenn es etwas auszupacken gibt.** ``decompress_chunk``
-            # bricht auf einer Tabelle ohne eingeschaltete Verdichtung mit
-            # „missing columnstore-enabled hypertable" ab, und das war der
-            # Fehler im Aufraeumen des Trockenlauf-Tests, der gar nichts
-            # verdichtet.
-            verdichtet = await session.scalar(
-                text(
-                    "SELECT count(*) FROM timescaledb_information.chunks "
-                    "WHERE hypertable_name = 'event_log' AND is_compressed"
-                )
-            )
-            if verdichtet:
-                await session.execute(
-                    text(
-                        "SELECT decompress_chunk(c, if_compressed => true) "
-                        "FROM show_chunks('event_log') c"
-                    )
-                )
-                await session.commit()
+            await _alle_chunks_auspacken(session)
             await session.execute(text("ALTER TABLE event_log SET (timescaledb.compress = false)"))
             await session.commit()
             await session.execute(text("DELETE FROM event_log WHERE room_id = :r"), {"r": room_id})
@@ -272,8 +337,16 @@ async def test_der_trockenlauf_aendert_nichts(
     """
     maker = async_sessionmaker(setup_engine, expire_on_commit=False)
     async with maker() as session:
+        eigener = await _eigener_chunk(session, alte_zeilen)
         chunks = await werkzeug.lies_chunks(session, aelter_als_tage=14)
-        assert chunks, "keine Chunks jenseits von 14 Tagen — Fixture greift nicht"
+        # **Der eigene Chunk**, nicht „irgendeiner". Jenseits der Grenze
+        # stehen in dieser Datenbank auch leere Chunks aus fremdem
+        # Aufraeumen; auf ihnen haette die Meldung „Fixture greift nicht"
+        # nicht gestimmt, und die Zusicherung haette gehalten, waehrend
+        # die Fixture ins Leere greift (Paragraph 5.39).
+        assert any(c.name == eigener for c in chunks), (
+            f"{eigener} fehlt jenseits von 14 Tagen — Fixture greift nicht"
+        )
         assert await werkzeug._trockenlauf(session, tage=14) == 0
 
     async with maker() as session:
