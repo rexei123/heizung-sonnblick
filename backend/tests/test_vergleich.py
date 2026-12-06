@@ -356,6 +356,31 @@ async def test_nordost_gehoert_zu_nord(session: AsyncSession, haus: _Haus) -> No
     ], "die Reihenfolge ist die Himmelsrichtung herum, nicht alphabetisch"
 
 
+async def test_die_zimmerzahl_wird_mitgefaltet(session: AsyncSession, haus: _Haus) -> None:
+    """Auch die **Zimmer** einer Himmelsrichtung landen in der Gruppe.
+
+    Zwei Zimmer ohne jede Messung, Nord und Nordost. Bleibt die Zuordnung
+    unge­faltet, zaehlt die Gruppe „N" null Zimmer — und die Gruppe stuende
+    mit Messwerten, aber ohne Zimmer da. Das sieht nicht nach einem Fehler
+    aus, sondern nach einem leeren Haus.
+    """
+    rt = await _raumtyp(session, haus, "vgl-rt")
+    await _zimmer(session, haus, raumtyp_id=rt, nummer="z01", etage=1, richtung=Orientation.NORTH)
+    await _zimmer(
+        session, haus, raumtyp_id=rt, nummer="z02", etage=1, richtung=Orientation.NORTH_EAST
+    )
+    await session.commit()
+
+    gruppen = await vergleich.lies_vergleich(
+        session, gruppierung=vergleich.Gruppierung.HIMMELSRICHTUNG, ab=AB, bis=BIS
+    )
+    nord = _gruppe(gruppen, "N")
+
+    assert nord.zimmer >= 2, "Nord und Nordost zaehlen zusammen"
+    assert nord.zimmer_mit_daten == 0, "ohne Messung gibt es keinen Nenner"
+    assert nord.innen_mittel_c is None
+
+
 def test_alle_acht_orientierungen_haben_eine_gruppe() -> None:
     """Keine Orientierung faellt aus der Faltung.
 

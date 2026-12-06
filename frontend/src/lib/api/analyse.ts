@@ -293,3 +293,195 @@ export async function fetchVentile(bereich: AnalyseBereich): Promise<Ventile> {
   );
   return ventileSchema.parse(daten);
 }
+
+/* ------------------------------------------------------------------ *
+ * Auffälligkeiten (Unterreiter 5) und Tipps-Kachel
+ * ------------------------------------------------------------------ */
+
+export const vorschlagSchema = z.object({
+  text: z.string(),
+  /** `null` heißt: es gibt keine Einstellung dafür, nur einen Handgriff. */
+  ziel: z.string().nullable(),
+  /**
+   * Wertepaar „alt → neu". Beide `null`, wenn die Regel kein neues Soll
+   * nennen kann — dann zeigt die Oberfläche nur den Satz. Eine Zahl wäre
+   * erfunden.
+   */
+  alt: dezimal,
+  neu: dezimal,
+  /**
+   * Welche Seite der Knopf „Einstellung öffnen" öffnet, als Marke.
+   * `null` heißt **kein Knopf** — und das ist die ehrliche Antwort für
+   * die Vorschläge, die keine Einstellung meinen (Heizkurve am Kessel,
+   * Vorlauf eines Strangs, ein Blick ins Diagramm).
+   *
+   * `string` und nicht `z.enum`: eine neue Marke im Backend soll diese
+   * Seite nicht werfen lassen. `zielPfad` kennt sie dann nicht und gibt
+   * `null` zurück — kein Knopf statt kein Reiter.
+   */
+  ziel_art: z.string().nullable(),
+  /** Kennung zur Marke, wo sie eine braucht (`room_id`, `device_id`). */
+  ziel_id: z.number().nullable(),
+});
+
+/** Ein Eintrag der Liste „betroffene": Anzeige und, wo es eine gibt, Kennung. */
+export const betroffenSchema = z.object({
+  /** Die Zimmernummer, wie sie an der Tür steht — das wird angezeigt. */
+  text: z.string(),
+  /**
+   * `null` heißt „kein Zimmer dahinter": bei Regel 20 sind die Einträge
+   * **Tage**, und ein umbenanntes Zimmer hat seine alte Nummer nicht
+   * mehr. Dann steht der Text ohne Link da (§5.16).
+   */
+  room_id: z.number().nullable(),
+});
+
+export const auffaelligkeitSchema = z.object({
+  /** Schlüssel der **Regel** — das Wegklicken braucht ihn. */
+  regel: z.string(),
+  /** Schlüssel des **Falls**, inklusive Gruppe oder Zimmer. */
+  schluessel: z.string(),
+  nummer: z.number(),
+  titel: z.string(),
+  befund: z.string(),
+  vorschlag: vorschlagSchema,
+  kategorie: z.string(),
+  /**
+   * `gruppe` | `zimmer` | `geraet` | `haus`. Als `string` und nicht als
+   * `z.enum`: ein neuer Umfang im Backend soll die Seite nicht werfen
+   * lassen, sondern ungefiltert durchkommen. Die Anzeige liest ihn nur
+   * für die Erklärung der Schranke.
+   */
+  umfang: z.string(),
+  zimmer: z.number(),
+  zimmer_gesamt: z.number().nullable(),
+  anteil_pct: z.number().nullable(),
+  /** `null` heißt „nicht ermittelt", nicht „null Tage". */
+  tage_in_folge: z.number().nullable(),
+  /**
+   * Zimmernummern — oder Tage bei Regel 20. Die **Anzeige** ist die
+   * Nummer („12a" ist keine Kennung), die `room_id` daneben macht sie
+   * zum Link.
+   */
+  betroffene: z.array(betroffenSchema),
+  /** Je Regel andere Zahlen, deshalb eine Abbildung und keine Felder. */
+  zahlen: z.record(z.string(), z.string()),
+  weggeklickt: z.boolean(),
+  weggeklickt_am: z.string().nullable(),
+  /** Gesetzt, wenn ein weggeklickter Fall deutlich gewachsen ist. */
+  wieder_seit: z.string().nullable(),
+  tipp_faehig: z.boolean(),
+});
+
+export const wartendeRegelSchema = z.object({
+  schluessel: z.string(),
+  nummer: z.number(),
+  titel: z.string(),
+  tage_vorhanden: z.number(),
+  tage_noetig: z.number(),
+});
+
+export const auffaelligkeitenSchema = z.object({
+  von: z.string(),
+  bis: z.string(),
+  /**
+   * Das Fenster steht in der Konfiguration und ist Teil der Aussage.
+   * Deshalb hat dieser Unterreiter **keinen** Bereichs-Umschalter: „vier
+   * von sieben Tagen" heißt nichts mehr, wenn man auf dreißig zieht.
+   */
+  fenster_tage: z.number(),
+  zimmer_gesamt: z.number(),
+  /** Die Schranke **aus der Antwort**, nicht hier getippt (§5.77). */
+  min_zimmer: z.number(),
+  min_anteil_pct: dezimalPflicht,
+  auffaelligkeiten: z.array(auffaelligkeitSchema),
+  /**
+   * Regeln ohne Wetterdaten. Eigene Liste und nicht stillschweigend
+   * weggelassen: eine fehlende Regel sieht aus wie eine, die nichts
+   * gefunden hat (§5.79).
+   */
+  wartend: z.array(wartendeRegelSchema),
+  weggeklickt_gesamt: z.number(),
+});
+
+export const tippSchema = z.object({
+  regel: z.string(),
+  schluessel: z.string(),
+  nummer: z.number(),
+  titel: z.string(),
+  befund: z.string(),
+  vorschlag: vorschlagSchema,
+  kategorie: z.string(),
+  zimmer: z.number(),
+  anteil_pct: z.number().nullable(),
+  tage_in_folge: z.number().nullable(),
+});
+
+export const tippsSchema = z.object({
+  tipps: z.array(tippSchema),
+  /** Die Höchstzahl kommt aus der Antwort — die Kachel tippt keine „3". */
+  hoechstzahl: z.number(),
+  min_tage_folge: z.number(),
+});
+
+export type Vorschlag = z.infer<typeof vorschlagSchema>;
+export type Betroffen = z.infer<typeof betroffenSchema>;
+export type Auffaelligkeit = z.infer<typeof auffaelligkeitSchema>;
+export type WartendeRegel = z.infer<typeof wartendeRegelSchema>;
+export type Auffaelligkeiten = z.infer<typeof auffaelligkeitenSchema>;
+export type Tipp = z.infer<typeof tippSchema>;
+export type Tipps = z.infer<typeof tippsSchema>;
+
+export async function fetchAuffaelligkeiten(
+  mitWeggeklickten: boolean,
+): Promise<Auffaelligkeiten> {
+  const daten = await apiClient.get<unknown>(
+    `/api/v1/analyse/auffaelligkeiten?weggeklickte=${mitWeggeklickten}`,
+  );
+  return auffaelligkeitenSchema.parse(daten);
+}
+
+/**
+ * Der Zahlenstand geht **mit**, aus der Anzeige.
+ *
+ * Nicht aus einem neuen Durchgang im Backend: zwischen Anzeige und Klick
+ * könnte eine andere Zahl entstehen, und der Mensch hätte etwas anderes
+ * weggeklickt als das, was er gesehen hat (`WegklickenRequest`).
+ */
+/**
+ * Was zum Wegklicken reicht — und nicht mehr.
+ *
+ * Eine Auffälligkeit **und** ein Tipp erfüllen diesen Typ. Das ist der
+ * Punkt: die Kachel klickt denselben Fall weg wie der Reiter, über
+ * dieselbe Funktion und mit demselben Nutzlast-Aufbau. Zwei Funktionen
+ * wären zwei Gelegenheiten, den Zahlenstand anders mitzuschicken — und
+ * das Wiederkommen hängt an genau diesem Stand (§5.53).
+ */
+export type Wegklickbar = Pick<
+  Auffaelligkeit,
+  "regel" | "schluessel" | "zimmer" | "anteil_pct"
+>;
+
+export async function wegklicken(fall: Wegklickbar): Promise<void> {
+  await apiClient.post<void>("/api/v1/analyse/auffaelligkeiten/wegklicken", {
+    regel: fall.regel,
+    schluessel: fall.schluessel,
+    zimmer: fall.zimmer,
+    anteil_pct: fall.anteil_pct,
+  });
+}
+
+/** Die Gegenrichtung. Kein 404, wenn es kein Wegklicken gab. */
+export async function zurueckholen(fall: Wegklickbar): Promise<void> {
+  await apiClient.post<void>("/api/v1/analyse/auffaelligkeiten/zurueckholen", {
+    regel: fall.regel,
+    schluessel: fall.schluessel,
+    zimmer: fall.zimmer,
+    anteil_pct: fall.anteil_pct,
+  });
+}
+
+export async function fetchTipps(): Promise<Tipps> {
+  const daten = await apiClient.get<unknown>("/api/v1/analyse/tipps");
+  return tippsSchema.parse(daten);
+}

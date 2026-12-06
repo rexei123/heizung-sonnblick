@@ -4,6 +4,7 @@ Alle Modelle werden hier re-exportiert, damit Alembic sie über
 ``import heizung.models`` in einer Zeile aufsammeln kann.
 """
 
+from heizung.models.auffaelligkeit import AuffaelligkeitWeggeklickt
 from heizung.models.business_audit import BusinessAudit
 from heizung.models.config_audit import ConfigAudit
 from heizung.models.control_command import ControlCommand
@@ -44,6 +45,7 @@ from heizung.models.weather import (
 )
 
 __all__ = [
+    "AuffaelligkeitWeggeklickt",
     "BusinessAudit",
     "CommandReason",
     "ConfigAudit",

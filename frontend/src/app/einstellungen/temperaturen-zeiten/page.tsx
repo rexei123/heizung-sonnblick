@@ -12,8 +12,9 @@
  */
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { z } from "zod";
 
 import { InlineEditCell } from "@/components/inline-edit-cell";
@@ -81,8 +82,51 @@ function offenOder<T extends string | number>(
   return (v: T | "") => (v === "" ? NICHT_FESTGELEGT : format(v as T));
 }
 
+/**
+ * Der Reiter kommt aus der Adresse, wenn einer dort steht.
+ *
+ * Anlass ist der Knopf „Einstellung öffnen" im Unterreiter
+ * „Auffälligkeiten": die Nachtabsenkung und das Vorheizen stehen unter
+ * „Globale Zeiten", die Sollwerte unter „Globale Temperaturen". Ein Link
+ * auf die Seite allein führt also auf die Seite und dann in die Suche —
+ * und der Knopf soll genau diese Suche abkürzen.
+ *
+ * Ein unbekannter Wert fällt auf „Zeiten" zurück, so wie vorher: ein
+ * Tippfehler in der Adresse soll keinen leeren Reiter zeigen (dieselbe
+ * Überlegung wie bei den Filtern der Geräteliste).
+ *
+ * `defaultValue` und nicht `value`: der Reiter kommt aus der Adresse,
+ * **gehört** ihr aber nicht. Wer danach von Hand umschaltet, soll
+ * umschalten können, ohne dass die Adresse widerspricht.
+ */
+const REITER = ["zeiten", "temperaturen"] as const;
+
 export default function TemperaturenZeitenPage() {
+  // `useSearchParams` braucht eine Suspense-Grenze, sonst bricht der
+  // statische Aufbau der Seite (gleiche Form wie `app/devices/page.tsx`).
+  return (
+    <Suspense fallback={<TemperaturenZeitenGeruest />}>
+      <TemperaturenZeitenInner />
+    </Suspense>
+  );
+}
+
+function TemperaturenZeitenGeruest() {
+  return (
+    <div className="p-6 max-w-content mx-auto">
+      <h1 className="text-2xl font-medium text-text-primary">
+        Temperaturen &amp; Zeiten
+      </h1>
+      <div className="mt-6 h-64 rounded-lg bg-surface-alt animate-pulse" />
+    </div>
+  );
+}
+
+function TemperaturenZeitenInner() {
   const cfg = useGlobalRuleConfig();
+  const params = useSearchParams();
+  const reiter =
+    REITER.find((r) => r === params?.get("reiter")) ?? "zeiten";
   // Sprint 22 T4: `PATCH /rule-configs/global` ist `require_admin`
   // (`api/v1/rule_configs.py:79`). Die Werte bleiben lesbar — wer wissen
   // will, ab wann abgesenkt wird, soll nachsehen koennen.
@@ -239,7 +283,7 @@ export default function TemperaturenZeitenPage() {
         </div>
       ) : null}
 
-      <Tabs defaultValue="zeiten" className="w-full">
+      <Tabs defaultValue={reiter} className="w-full">
         <TabsList>
           <TabsTrigger value="zeiten">Globale Zeiten</TabsTrigger>
           <TabsTrigger value="temperaturen">Globale Temperaturen</TabsTrigger>

@@ -21,6 +21,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -37,6 +38,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from alembic import command
+from heizung.api.v1.analyse import _vorschlag_read
+from heizung.auffaelligkeiten.basis import Vorschlag, ZielArt
 from heizung.auth.password import hash_password
 from heizung.auth.rate_limit import limiter
 from heizung.config import get_settings
@@ -131,6 +134,25 @@ async def users(setup_engine: AsyncEngine) -> AsyncIterator[dict[str, str]]:
         yield {"admin": admin, "mitarbeiter": mitarbeiter, "password": pw}
     finally:
         async with sessionmaker() as session:
+            # FK-sicher: ``business_audit.user_id`` zeigt auf ``user.id``
+            # ohne ``ON DELETE``. Seit dem Wegklicken (Spezifikation C)
+            # schreiben Tests dieser Datei Audit-Zeilen, und ohne diesen
+            # Schritt scheitert das Aufraeumen am Fremdschluessel
+            # (Paragraph 5.60: der Test committet, ein Rollback greift
+            # nicht).
+            await session.execute(
+                text(
+                    "DELETE FROM business_audit WHERE user_id IN "
+                    '(SELECT id FROM "user" WHERE email LIKE :p)'
+                ),
+                {"p": f"%-{suffix}@test.example.com"},
+            )
+            # Gebundener Wert und kein Literal: ``:api`` in einer
+            # Zeichenkette liest SQLAlchemy als Platzhalter.
+            await session.execute(
+                text("DELETE FROM auffaelligkeit_weggeklickt WHERE schluessel LIKE :fall"),
+                {"fall": "%-test"},
+            )
             await session.execute(
                 text('DELETE FROM "user" WHERE email LIKE :p'),
                 {"p": f"%-{suffix}@test.example.com"},
@@ -155,6 +177,8 @@ async def _login(client: httpx.AsyncClient, email: str, password: str) -> None:
         "/api/v1/analyse/wetter-energie",
         "/api/v1/analyse/vergleich",
         "/api/v1/analyse/ventile",
+        "/api/v1/analyse/auffaelligkeiten",
+        "/api/v1/analyse/tipps",
     ],
 )
 async def test_ohne_anmeldung_401(http_client: httpx.AsyncClient, pfad: str) -> None:
@@ -177,6 +201,7 @@ async def test_mitarbeiter_darf_die_analyse_sehen(
         "/api/v1/analyse/wetter-energie",
         "/api/v1/analyse/vergleich",
         "/api/v1/analyse/ventile",
+        "/api/v1/analyse/auffaelligkeiten",
     ):
         resp = await http_client.get(pfad)
         assert resp.status_code == 200, resp.text
@@ -407,3 +432,211 @@ async def test_die_listen_halten_ihre_schwelle_ein(
         assert zeile["anteil_zu_warm_pct"] >= schwelle
         assert zeile["zimmer"], "jede Zeile nennt ihr Zimmer"
         assert zeile["zone"], "und ihre Zone — zwei Heizkoerper je Zone sind moeglich"
+
+
+# ---------------------------------------------------------------------------
+# Unterreiter „Auffaelligkeiten" und Tipps-Kachel (Spezifikation C und D)
+# ---------------------------------------------------------------------------
+
+
+async def test_die_tipps_kachel_ist_admin_only(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Ein Tipp ist ein Vorschlag, eine Einstellung des Hauses zu aendern.
+
+    Das ist eine Entscheidung des Betreibers; ein Mitarbeiter, der sie auf
+    dem Dashboard liest, liest einen Auftrag, den er nicht geben kann. Die
+    **Liste** im Reiter Analyse sieht er weiterhin — der Test oben
+    beweist das.
+    """
+    await _login(http_client, users["mitarbeiter"], users["password"])
+    assert (await http_client.get("/api/v1/analyse/tipps")).status_code == 403
+
+    await _login(http_client, users["admin"], users["password"])
+    resp = await http_client.get("/api/v1/analyse/tipps")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["hoechstzahl"] >= 1
+    assert body["min_tage_folge"] >= 1
+    assert len(body["tipps"]) <= body["hoechstzahl"]
+
+
+async def test_die_schranke_steht_in_der_antwort(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Die Oberflaeche tippt „fuenf Zimmer" nicht in ihren Text.
+
+    Die Schwellen sind pro Haus verstellbar; eine Zahl im Text waere eine
+    zweite Wahrheit und beim ersten Nachjustieren falsch (Paragraph 5.77,
+    dieselbe Entscheidung wie bei den Ventil-Schwellen).
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()
+
+    assert body["fenster_tage"] >= 1
+    assert body["min_zimmer"] >= 1
+    assert Decimal(str(body["min_anteil_pct"])) > 0
+    assert body["von"] < body["bis"]
+    assert isinstance(body["weggeklickt_gesamt"], int)
+
+
+async def test_jede_zeile_traegt_regel_fall_und_zahlen(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Was die Oberflaeche zum Wegklicken braucht, steht in jeder Zeile.
+
+    Ohne ``regel`` **und** ``schluessel`` koennte sie nur die ganze Regel
+    wegklicken — „Etage 2 dreht hoch" weggeklickt heisst aber nicht, dass
+    „Etage 3 dreht hoch" weg ist.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()
+
+    for zeile in body["auffaelligkeiten"]:
+        assert zeile["regel"]
+        assert zeile["schluessel"].startswith(zeile["regel"])
+        assert 1 <= zeile["nummer"] <= 20
+        assert zeile["titel"] and zeile["befund"]
+        assert zeile["vorschlag"]["text"]
+        assert zeile["kategorie"] in ("komfort", "sparen", "technik")
+        assert zeile["umfang"] in ("gruppe", "zimmer", "geraet", "haus")
+        assert isinstance(zeile["betroffene"], list)
+        for eintrag in zeile["betroffene"]:
+            assert eintrag["text"]
+            assert eintrag["room_id"] is None or isinstance(eintrag["room_id"], int)
+        assert zeile["vorschlag"]["ziel_art"] in (
+            None,
+            "zimmer",
+            "geraet",
+            "geraete",
+            "raumtypen",
+            "zeiten",
+            "temperaturen",
+        )
+        assert isinstance(zeile["zahlen"], dict)
+        assert isinstance(zeile["tipp_faehig"], bool)
+
+
+async def test_die_marke_geht_als_zeichenkette_hinaus() -> None:
+    """``ziel_art`` steht als „zimmer" in der Antwort, nicht als „ZielArt.ZIMMER".
+
+    Die Zusicherung ist kleiner, als sie aussieht, und genau deshalb hier:
+    ``ZielArt`` ist eine ``StrEnum`` und kaeme heute auch ohne
+    ``.value`` richtig heraus. Wer das Feld spaeter auf eine gewoehnliche
+    ``Enum`` umstellt, bekommt ``"ZielArt.ZIMMER"`` in der Antwort — und
+    in der Oberflaeche einen Knopf ohne Ziel, weil die Zuordnung die Marke
+    nicht kennt. Die Zeile oben prueft nur, was gerade vorkommt; diese
+    prueft den Fall, den es noch nicht gibt.
+
+    ``async`` ohne ein einziges ``await``: diese Datei setzt
+    ``pytest.mark.asyncio`` fuer das ganze Modul, und eine gewoehnliche
+    Funktion wuerde dieselbe Marke mitbekommen und eine Warnung
+    ausloesen.
+    """
+    gelesen = _vorschlag_read(Vorschlag(text="x", ziel_art=ZielArt.ZIMMER, ziel_id=4))
+
+    assert gelesen.model_dump(mode="json")["ziel_art"] == "zimmer"
+    assert gelesen.model_dump(mode="json")["ziel_id"] == 4
+    ohne = _vorschlag_read(Vorschlag(text="x"))
+    assert ohne.model_dump(mode="json")["ziel_art"] is None
+
+
+async def test_wartende_regeln_haben_einen_namen(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """„Sammelt Daten" nennt die Regel — sonst sieht sie aus wie fehlend.
+
+    Ob jemand wartet, haengt am Datenbestand des Laeufers; geprueft ist,
+    dass eine wartende Zeile vollstaendig ist (Paragraph 5.79).
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()
+
+    for wartend in body["wartend"]:
+        assert wartend["titel"]
+        assert wartend["nummer"] in (6, 20), "nur die beiden Wetter-Regeln warten"
+        assert wartend["tage_vorhanden"] < wartend["tage_noetig"]
+
+
+async def test_wegklicken_und_zurueckholen_laufen_durch(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Hin und zurueck, und der Rueckweg zweimal.
+
+    Der zweite Rueckweg ist der Punkt: **kein 404**, wenn es kein
+    Wegklicken gab — das Ziel ist erreicht, der Fall ist sichtbar
+    (``analyse.zurueckholen_api``).
+    """
+    await _login(http_client, users["admin"], users["password"])
+    fall = {
+        "regel": "tags_hoch",
+        "schluessel": "tags_hoch:api-test",
+        "zimmer": 3,
+        "anteil_pct": 40,
+    }
+
+    assert (
+        await http_client.post("/api/v1/analyse/auffaelligkeiten/wegklicken", json=fall)
+    ).status_code == 204
+    assert (
+        await http_client.post("/api/v1/analyse/auffaelligkeiten/zurueckholen", json=fall)
+    ).status_code == 204
+    assert (
+        await http_client.post("/api/v1/analyse/auffaelligkeiten/zurueckholen", json=fall)
+    ).status_code == 204
+
+
+async def test_ein_mitarbeiter_darf_wegklicken(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Wer das Haus betreut, darf eine Zeile als gesehen markieren.
+
+    Die **Einstellung** aendert das nicht — der Vorschlag bleibt ein
+    Vorschlag, und die Kachel aendert ohnehin nichts (Spezifikation D).
+    """
+    await _login(http_client, users["mitarbeiter"], users["password"])
+    fall = {
+        "regel": "frei_ventil_offen",
+        "schluessel": "frei_ventil_offen:api-test",
+        "zimmer": 1,
+        "anteil_pct": None,
+    }
+    assert (
+        await http_client.post("/api/v1/analyse/auffaelligkeiten/wegklicken", json=fall)
+    ).status_code == 204
+    assert (
+        await http_client.post("/api/v1/analyse/auffaelligkeiten/zurueckholen", json=fall)
+    ).status_code == 204
+
+
+async def test_wegklicken_ohne_anmeldung_wird_abgewiesen(http_client: httpx.AsyncClient) -> None:
+    http_client.cookies.clear()
+    for pfad in ("wegklicken", "zurueckholen"):
+        resp = await http_client.post(
+            f"/api/v1/analyse/auffaelligkeiten/{pfad}",
+            json={"regel": "tags_hoch", "schluessel": "tags_hoch:x", "zimmer": 1},
+        )
+        assert resp.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "fall",
+    [
+        {"regel": "tags_hoch", "schluessel": "tags_hoch:x", "zimmer": -1},
+        {"regel": "tags_hoch", "schluessel": "x" * 161, "zimmer": 1},
+        {"regel": "r" * 51, "schluessel": "x", "zimmer": 1},
+        {"regel": "tags_hoch", "schluessel": "tags_hoch:x", "zimmer": 1, "anteil_pct": 101},
+    ],
+)
+async def test_ein_unmoeglicher_zahlenstand_wird_abgewiesen(
+    http_client: httpx.AsyncClient, users: dict[str, str], fall: dict[str, object]
+) -> None:
+    """Die Laengen sind die der Spalten, die Grenzen die der Prozentskala.
+
+    Ein zu langer Schluessel waere sonst ein 500 aus der Datenbank
+    (``String(160)``) — und ein Anteil von 101 Prozent eine Zahl, an der
+    das Wiederkommen gemessen wird (Paragraph 5.49).
+    """
+    await _login(http_client, users["admin"], users["password"])
+    resp = await http_client.post("/api/v1/analyse/auffaelligkeiten/wegklicken", json=fall)
+    assert resp.status_code == 422, resp.text
