@@ -1326,6 +1326,22 @@ Pattern in `tests/test_health_compute.py` als Referenz. T7-Backlog:
 Konsolidierung als wiederverwendbarer Helper in `tests/conftest.py`,
 weil Sprint 12 das in MQTT-Subscriber-Tests genauso brauchen wird.
 
+**Nachtrag 06.12.2026 — der zweite Akteur muss kein Test sein.** Auf
+``event_log`` laeuft ein Verdichtungs-Auftrag aus Migration ``0043``, im
+Hintergrund der Datenbank; er hat einen Gesamtlauf rot gemacht, waehrend
+derselbe Test einzeln gruen blieb. Drei Regeln:
+
+1. **Anhalten wirkt nur nach vorn.** Der Auftrag kann **vor** dem Modul
+   gelaufen sein, und kein Anhalten nimmt das zurueck: den Zustand, den
+   eine Zusicherung behauptet, stellt die Fixture **am Anfang** her.
+2. **Zaehler entlasten den falschen Taeter.** ``total_runs = 0`` heisst
+   „dieses Objekt lief nie", nicht „hier lief nichts" —
+   ``test_migrations_roundtrip`` legt die Policy neu an (``job_id`` 1264
+   -> 1324 in einem Lauf). Erst Kennung und Anlegezeit pruefen (5.68).
+3. **Spur:** einzeln gruen, nur im Gesamtlauf rot, Zusicherung ueber die
+   **ganze** Datenbank? ``timescaledb_information.jobs`` lesen. Beleg:
+   ``docs/status/2026-12-06-fluechtiger-test-verdichten.md``.
+
 ### 5.40 §5.1-Verletzung in T4 Diagnose-Phase (Sprint 11 T4)
 
 §5.1 (STOP, NACHDENKEN, DIAGNOSE bei Fail) gilt auch wenn Bugs
@@ -1524,8 +1540,13 @@ Pre-Push-Backend-Skript (vor Push bei neuen DB-Tests):
 docker run -d --name heizung-test-db --rm \
   -e POSTGRES_USER=heizung -e POSTGRES_PASSWORD=heizung_test \
   -e POSTGRES_DB=heizung_test -p 5433:5432 \
-  timescale/timescaledb:latest-pg16
-docker exec heizung-test-db pg_isready -U heizung -d heizung_test
+  --tmpfs /var/lib/postgresql/data:rw,mode=0700,uid=70,gid=70 \
+  timescale/timescaledb:latest-pg16 \
+  -c timescaledb.enable_job_execution_logging=on
+# bereit? eine echte Abfrage, nicht pg_isready — der antwortet beim
+# ersten Start dem voruebergehenden Init-Server (RUNBOOK §10i.2)
+until docker exec heizung-test-db psql -U heizung -d heizung_test \
+  -At -c "SELECT 1" >/dev/null 2>&1; do sleep 1; done
 # (PowerShell: $env:TEST_DATABASE_URL=...)
 TEST_DATABASE_URL=postgresql+asyncpg://heizung:heizung_test@localhost:5433/heizung_test \
 DATABASE_URL=$TEST_DATABASE_URL \
