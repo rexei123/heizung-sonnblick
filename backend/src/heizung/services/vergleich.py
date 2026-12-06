@@ -174,22 +174,38 @@ _WERTE_SQL = """
                 AND sr.time >= o.check_in
                 AND sr.time < o.check_out
           )
+    ), je_zimmer AS (
+        -- Erst je Zimmer, dann ueber die Zimmer (Korrektur vom
+        -- 06.12.2026). ``avg(temperature)`` ueber alle Messwerte der
+        -- Gruppe hat ein Zimmer mit drei Thermostaten dreimal so stark
+        -- gewogen wie eines mit einem. Verglichen werden aber Zimmer,
+        -- nicht Thermostate — und wie viele Fuehler in einem Zimmer
+        -- haengen, ist eine Eigenschaft der Montage, keine der Etage.
+        SELECT gruppe, room_id, avg(temperature) AS innen
+        FROM zeilen
+        WHERE gruppe IS NOT NULL AND temperature IS NOT NULL
+        GROUP BY 1, 2
+    ), innen_je_gruppe AS (
+        SELECT gruppe, avg(innen) AS innen
+        FROM je_zimmer
+        GROUP BY 1
     )
-    SELECT gruppe,
-           count(DISTINCT room_id) AS zimmer_mit_daten,
-           avg(temperature) AS innen,
-           sum(valve_position) AS ventil_summe,
+    SELECT z.gruppe,
+           count(DISTINCT z.room_id) AS zimmer_mit_daten,
+           i.innen AS innen,
+           sum(z.valve_position) AS ventil_summe,
            count(*) AS messwerte,
            count(*) FILTER (
-               WHERE temperature IS NOT NULL AND setpoint IS NOT NULL
+               WHERE z.temperature IS NOT NULL AND z.setpoint IS NOT NULL
            ) AS komfort_gesamt,
            count(*) FILTER (
-               WHERE temperature IS NOT NULL AND setpoint IS NOT NULL
-                 AND temperature >= setpoint - :toleranz
+               WHERE z.temperature IS NOT NULL AND z.setpoint IS NOT NULL
+                 AND z.temperature >= z.setpoint - :toleranz
            ) AS komfort_erfuellt
-    FROM zeilen
-    WHERE gruppe IS NOT NULL
-    GROUP BY gruppe
+    FROM zeilen z
+    LEFT JOIN innen_je_gruppe i ON i.gruppe = z.gruppe
+    WHERE z.gruppe IS NOT NULL
+    GROUP BY z.gruppe, i.innen
 """
 
 _ZIMMER_SQL = """
@@ -349,8 +365,14 @@ def _falte_himmelsrichtung(werte: dict[str, object]) -> dict[str, object]:
     Verzweigung (Paragraph 5.53).
 
     Summiert wird, was summierbar ist. Der Innen-Mittelwert wird dabei mit
-    der Zahl der Messwerte gewogen: ein Flügel mit drei Messwerten darf
-    das Mittel der Gruppe nicht so stark ziehen wie einer mit dreihundert.
+    der Zahl der **Zimmer mit Daten** gewogen und nicht mit der Zahl der
+    Messwerte (Korrektur vom 06.12.2026): die Teilwerte sind seit
+    derselben Korrektur Mittel **ueber Zimmer**, und wer Mittel ueber
+    Zimmer zusammenlegt, waegt sie mit der Zahl der Zimmer. Damit kommt
+    beim Falten genau das heraus, was eine Abfrage ueber die vier
+    gefalteten Gruppen ergeben haette — mit Messwerten als Gewicht waere
+    es eine dritte Zahl gewesen, die weder das eine noch das andere ist
+    (Paragraph 5.53).
     """
     ergebnis: dict[str, _GefalteneWerte] = {}
     for rohschluessel, zeile in werte.items():
@@ -408,7 +430,7 @@ class _GefalteneWerte:
         if summe is not None:
             self.ventil_summe = (self.ventil_summe or 0) + int(summe)
         innen = getattr(zeile, "innen", None)
-        gewicht = int(getattr(zeile, "messwerte", 0) or 0)
+        gewicht = int(getattr(zeile, "zimmer_mit_daten", 0) or 0)
         if innen is not None and gewicht > 0:
             self._innen_summe += Decimal(str(innen)) * gewicht
             self._innen_gewicht += gewicht

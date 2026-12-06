@@ -287,3 +287,33 @@ und keinen leeren Platzhalter.
 **Handbuch: angepasst** (`seite-analyse.md`, zwei neue Abschnitte; der
 Abschnitt „Was noch nicht da ist" nennt jetzt nur noch die
 Auffälligkeiten).
+
+---
+
+## Nachtrag 06.12.2026 — Punkt 4 der Review, zweite Hälfte: der Vergleich
+
+Dieselbe Frage im Unterreiter „Vergleich", und sie stellte sich hier
+zweimal:
+
+1. **Die Innentemperatur je Gruppe** (`_WERTE_SQL`) mittelte über alle
+   Messwerte der Gruppe. Jetzt zuerst je Zimmer, dann über die Zimmer.
+2. **Die Faltung** (`_GefalteneWerte.aufnehmen`) wog die Gruppen beim
+   Zusammenlegen nach `messwerte`. Jetzt nach `zimmer_mit_daten` —
+   eine Himmelsrichtung mit zwei Zimmern und je einer Meldung wiegt
+   gegen eine mit einem Zimmer und sechs Meldungen doppelt, nicht ein
+   Drittel.
+
+**Belegt:** zwei neue Tests in `backend/tests/test_vergleich.py`. Der
+erste setzt einen zweiten Fühler in ein Zimmer und erwartet 21,0 °C statt
+des gewogenen Werts; der zweite prüft die Faltung (zwei Zimmer à 24,0 °C
+gegen eines mit 18,0 °C und sechs Meldungen → **22,0 °C**, alt 19,5 °C).
+Beide gruppieren über einen Raumtyp, dessen Name das Laufzeit-Kürzel
+trägt, und sind damit von Nachbarzeilen unabhängig (§5.39).
+
+**Mutationsproben:** 3 für diese Datei (Gruppenmittel über alle
+Messwerte / Gewichtung im Zimmer fallen lassen / Faltung wieder nach
+`messwerte`) — alle drei rot.
+
+**Handbuch: angepasst** (`seite-analyse.md`, Abschnitt „Unterreiter
+Vergleich": der Vergleich wiegt Zimmer, nicht Fühler;
+`stand: 2026-12-06`).

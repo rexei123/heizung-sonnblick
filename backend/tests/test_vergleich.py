@@ -153,6 +153,28 @@ async def _zimmer(
     return zimmer.id, zone.id, geraet.id
 
 
+async def _zweiter_thermostat(session: AsyncSession, h: _Haus, *, zone_id: int) -> int:
+    """Ein zweiter Fuehler in derselben Zone.
+
+    ``_zimmer`` legt genau einen an; der Fall, um den es beim Mittelwert
+    geht, braucht ein Zimmer mit zwei.
+
+    schema_constraint: device.dev_eui max 16 (Paragraph 5.49).
+    """
+    geraet = Device(
+        dev_eui=f"w{h.suffix}{uuid.uuid4().hex[:6]}"[:16],
+        kind=DeviceKind.THERMOSTAT,
+        vendor=DeviceVendor.MCLIMATE,
+        model="vicki",
+        label=f"zwei-{uuid.uuid4().hex[:6]}",
+        heating_zone_id=zone_id,
+    )
+    session.add(geraet)
+    await session.flush()
+    h.geraete.append(geraet.id)
+    return geraet.id
+
+
 def _belegung(room_id: int, *, von: datetime, bis: datetime) -> Occupancy:
     return Occupancy(room_id=room_id, check_in=von, check_out=bis, source=OccupancySource.MANUAL)
 
@@ -448,3 +470,106 @@ async def test_nur_gast_uebersteuerungen_zaehlen(session: AsyncSession, haus: _H
 
     assert etage.uebersteuerungen_hoch == 1, "die Rezeptions-Uebersteuerung wurde mitgezaehlt"
     assert vergleich.GAST_QUELLEN == ("device", "device_manual")
+
+
+# ---------------------------------------------------------------------------
+# Das Innen-Mittel einer Gruppe: erst je Zimmer, dann ueber die Zimmer
+# ---------------------------------------------------------------------------
+
+
+async def test_zwei_fuehler_im_zimmer_wiegen_nicht_doppelt(
+    session: AsyncSession, haus: _Haus
+) -> None:
+    """Verglichen werden Zimmer, nicht Thermostate (Korrektur 06.12.2026).
+
+    Ein Raumtyp mit zwei belegten Zimmern. Zimmer 1 hat **zwei** Fuehler:
+    der erste meldet dreimal 24,0 Grad, der zweite einmal 20,0 Grad —
+    Zimmermittel ``(3 x 24 + 1 x 20) / 4 = 23,0``. Zimmer 2 hat einen
+    Fuehler mit einem Messwert von 19,0 Grad.
+
+    Richtig ist ``(23,0 + 19,0) / 2 = 21,0``. ``avg(temperature)`` ueber
+    alle fuenf Messwerte — die Formel bis zum 06.12.2026 — ergaebe 22,2;
+    das ungewogene Mittel der drei Geraetemittel 20,5. Drei verschiedene
+    Zahlen, damit der Test nicht nur die eine Verwechslung sieht.
+
+    Gruppiert wird nach **Raumtyp**, weil dessen Name das Zufallssuffix
+    dieses Laufs traegt: eine Etage teilt sich die Gruppe mit jedem
+    anderen Zimmer derselben Etage in der Datenbank.
+    """
+    rt = await _raumtyp(session, haus, "vgl-zwei")
+    zimmer1, zone1, g1 = await _zimmer(session, haus, raumtyp_id=rt, nummer="w01", etage=9)
+    g1b = await _zweiter_thermostat(session, haus, zone_id=zone1)
+    zimmer2, _, g2 = await _zimmer(session, haus, raumtyp_id=rt, nummer="w02", etage=9)
+    for zimmer in (zimmer1, zimmer2):
+        session.add(
+            _belegung(zimmer, von=MITTAG - timedelta(hours=6), bis=MITTAG + timedelta(hours=6))
+        )
+    session.add_all(
+        [
+            _messung(g1, MITTAG + timedelta(minutes=m), ist="24.0", soll="22.0", ventil=50)
+            for m in (0, 10, 20)
+        ]
+        + [
+            _messung(g1b, MITTAG, ist="20.0", soll="22.0", ventil=50),
+            _messung(g2, MITTAG, ist="19.0", soll="22.0", ventil=50),
+        ]
+    )
+    await session.commit()
+
+    gruppen = await vergleich.lies_vergleich(
+        session, gruppierung=vergleich.Gruppierung.RAUMTYP, ab=AB, bis=BIS
+    )
+    gruppe = _gruppe(gruppen, f"vgl-zwei-{haus.suffix}")
+
+    assert gruppe.innen_mittel_c == Decimal("21.0")
+    assert gruppe.zimmer_mit_daten == 2
+    assert gruppe.messwerte == 5, "die Zahl der Messwerte bleibt die Zahl der Messwerte"
+
+
+async def test_die_faltung_wiegt_mit_zimmern_und_nicht_mit_messwerten(
+    session: AsyncSession, haus: _Haus
+) -> None:
+    """Acht Richtungen zu vier zusammenlegen, ohne eine dritte Zahl zu erfinden.
+
+    Nord: zwei Zimmer mit je einem Messwert von 24,0 Grad. Nordost: ein
+    Zimmer mit **sechs** Messwerten von 18,0 Grad. Beide landen in der
+    Gruppe „Nord".
+
+    Richtig ist ``(24,0 x 2 + 18,0 x 1) / 3 = 22,0`` — zwei Zimmer gegen
+    eines. Mit Messwerten gewogen, wie es bis zum 06.12.2026 geschah,
+    waeren es ``(24 x 2 + 18 x 6) / 8 = 19,5``: ein einzelnes Zimmer, das
+    oefter funkt, haette die halbe Himmelsrichtung gezogen.
+    """
+    rt = await _raumtyp(session, haus, "vgl-falt")
+    n1, _, gn1 = await _zimmer(
+        session, haus, raumtyp_id=rt, nummer="f01", etage=9, richtung=Orientation.NORTH
+    )
+    n2, _, gn2 = await _zimmer(
+        session, haus, raumtyp_id=rt, nummer="f02", etage=9, richtung=Orientation.NORTH
+    )
+    no, _, gno = await _zimmer(
+        session, haus, raumtyp_id=rt, nummer="f03", etage=9, richtung=Orientation.NORTH_EAST
+    )
+    for zimmer in (n1, n2, no):
+        session.add(
+            _belegung(zimmer, von=MITTAG - timedelta(hours=6), bis=MITTAG + timedelta(hours=6))
+        )
+    session.add_all(
+        [
+            _messung(gn1, MITTAG, ist="24.0", soll="22.0", ventil=50),
+            _messung(gn2, MITTAG, ist="24.0", soll="22.0", ventil=50),
+        ]
+        + [
+            _messung(gno, MITTAG + timedelta(minutes=m), ist="18.0", soll="22.0", ventil=50)
+            for m in (0, 10, 20, 30, 40, 50)
+        ]
+    )
+    await session.commit()
+
+    gruppen = await vergleich.lies_vergleich(
+        session, gruppierung=vergleich.Gruppierung.HIMMELSRICHTUNG, ab=AB, bis=BIS
+    )
+    nord = _gruppe(gruppen, "N")
+
+    assert nord.zimmer_mit_daten == 3
+    assert nord.innen_mittel_c == Decimal("22.0")
