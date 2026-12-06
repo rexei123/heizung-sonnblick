@@ -2782,21 +2782,64 @@ docker run -d --name heizung-test-db --rm \
   -e POSTGRES_PASSWORD=heizung_test \
   -e POSTGRES_DB=heizung_test \
   -p 5433:5432 \
-  timescale/timescaledb:latest-pg16
+  --tmpfs /var/lib/postgresql/data:rw,mode=0700,uid=70,gid=70 \
+  timescale/timescaledb:latest-pg16 \
+  -c timescaledb.enable_job_execution_logging=on
 ```
 
 Port-Mapping `5433:5432` lokal — vermeidet Konflikt mit
-`docker-compose.yml`-Dev-DB auf `5432`. Volumen ist nicht gemountet,
-DB ist nicht-persistent: nach `docker stop` weg, naechste Session
-hat frische DB.
+`docker-compose.yml`-Dev-DB auf `5432`.
+
+**Die Datenbank ist flüchtig, und das erzwingt jetzt der Befehl**
+(Entscheidung des Betreibers vom 06.12.2026). `--tmpfs` legt das
+Datenverzeichnis in den Arbeitsspeicher: kein Volumen, nichts auf der
+Platte, bei jedem Start eine frische Datenbank mit frischen Migrationen.
+Geprüft am 06.12.2026 — `docker inspect` meldet `AutoRemove=true`, **null**
+Volumen und keine Restart-Policy.
+
+`mode=0700,uid=70,gid=70` ist keine Zierde. Ein tmpfs steht
+standardmäßig auf `1777`, und `initdb` verweigert ein Datenverzeichnis,
+auf das Gruppe oder Welt zugreifen darf. `postgres` ist in diesem
+Alpine-Image **uid 70** — gemessen, nicht die 999 der Debian-Images.
+
+`-c timescaledb.enable_job_execution_logging=on` schaltet das Protokoll
+der Hintergrund-Aufträge ein. In der Vorgabe (`off`) hinterlässt ein
+**erfolgreicher** Auftrag keine Zeile in
+`_timescaledb_internal.bgw_job_stat_history` — deshalb ließ sich der
+flüchtige Testlauf vom 06.12.2026 nur rekonstruieren und nicht belegen
+(`docs/status/2026-12-06-fluechtiger-test-verdichten.md`). Geprüft:
+`SHOW timescaledb.enable_job_execution_logging` → `on`, Quelle
+`command line`.
+
+**Warum der Befehl so ausdrücklich ist.** Bis zum 06.12.2026 stand hier
+nur „Volumen ist nicht gemountet, DB ist nicht-persistent" — und der
+Container, der wirklich lief, war vom **14.10.2026**, ohne `--rm`, mit
+`restart: unless-stopped` und einem Volumen: 53 Tage alte Daten, während
+drei Zeilen darüber von einer frischen Datenbank die Rede war. Genau
+darin lagen die beiden Vorbedingungen des flüchtigen Laufs — leere alte
+Chunks und ein fälliger Verdichtungs-Auftrag. Eine Eigenschaft, die der
+Befehl **erzwingt**, hält; eine, die er nur beschreibt, hält so lange,
+bis jemand anders startet (Paragraph 5.77).
 
 ### 10i.2 Container bereit verifizieren
 
 ```bash
-docker exec heizung-test-db pg_isready -U heizung -d heizung_test
+for i in $(seq 1 40); do
+  docker exec heizung-test-db psql -U heizung -d heizung_test -At -c "SELECT 1" \
+    >/dev/null 2>&1 && { echo "bereit nach ${i}s"; break; }
+  sleep 1
+done
 ```
 
-Erwartung: `/var/run/postgresql:5432 - accepting connections`.
+Erwartung: `bereit nach 1s` (mit tmpfs; mit Volumen etwas länger).
+
+**Nicht `pg_isready`** (korrigiert am 06.12.2026). Der Einstiegspunkt des
+Images fährt beim ersten Start einen **vorläufigen** Server hoch, legt
+Benutzer und Datenbank an und fährt ihn wieder herunter. `pg_isready`
+antwortet diesem vorläufigen Server mit `accepting connections` — und die
+nächste Abfrage bekommt dann `FATAL: the database system is shutting
+down`. Am 06.12.2026 genau so passiert. Eine echte Abfrage in einer
+Schleife wartet auf den Server, der bleibt.
 
 ### 10i.3 Tests gegen Container laufen (Backend-Dir)
 
