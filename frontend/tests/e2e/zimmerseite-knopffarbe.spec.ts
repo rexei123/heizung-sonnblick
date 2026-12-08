@@ -195,8 +195,16 @@ test.describe("Geräte-Aktionen auf der Zimmerseite: Schrift schwarz", () => {
     const knopf = page.getByRole("button", { name: "Thermostat tauschen", exact: true });
     await expect(knopf).toHaveCSS("text-decoration-line", "none");
 
-    await knopf.hover();
-    await expect(knopf).toHaveCSS("text-decoration-line", "underline");
+    // Dieselbe Form wie in `zimmerliste-knopffarbe.spec.ts`, und aus
+    // demselben Grund: auch diese Knöpfe tragen Material-Symbole, und
+    // beim Schriftwechsel verschiebt sich ihr Kasten unter dem Zeiger
+    // weg. Die Messung dazu steht im Modulkopf der anderen Datei; hier
+    // steht die Wiederholung, damit der Fall hier nicht noch einmal
+    // gesucht werden muss.
+    await expect(async () => {
+      await knopf.hover();
+      await expect(knopf).toHaveCSS("text-decoration-line", "underline", { timeout: 1_000 });
+    }).toPass({ timeout: 10_000, intervals: [250, 500, 1_000] });
   });
 
   test("die Symbole erben die Farbe der Schrift", async ({ page }) => {

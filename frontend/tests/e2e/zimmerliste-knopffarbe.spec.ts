@@ -31,6 +31,41 @@ import { expect, test, type Page, type Route } from "./fixtures";
  * 3. **Gesperrt** — grau über `disabled:opacity-50` aus dem Grundstil.
  *    Die Farbe selbst bleibt das Text-Token; grau entsteht aus der
  *    Deckkraft, und genau so war es vorher auch.
+ *
+ * **Das Überfahren wird wiederholt, und zwar aus einem gemessenen Grund
+ * (06.12.2026).** Im vollen Lauf ist Fall 2 einmal umgefallen: erwartet
+ * `rgb(253, 228, 236)`, bekommen `rgba(0, 0, 0, 0)` — über die ganzen
+ * fünf Sekunden, in acht Abfragen. Das ist **kein** Zwischenwert des
+ * 150-ms-Farbübergangs, sondern der Grundzustand: der Knopf war nie
+ * überfahren.
+ *
+ * Der Knopf trägt ein Material-Symbol, und das ist eine Schrift mit
+ * `font-display: block` (`globals.css`). Bis sie geladen ist, nimmt der
+ * Ligatur-Text `thermostat` die Breite der Ersatzschrift ein; danach
+ * schrumpft er auf ein Zeichen. Die Zeile ist rechts ausgerichtet
+ * (`justify-end`), der Knopf wandert also nach rechts. Gemessen auf
+ * `/zimmer`:
+ *
+ * ```
+ * vor dem Schriftwechsel   x=866,25    Breite=188,58   (Mitte 960,54)
+ * nach dem Schriftwechsel  x=1007,20   Breite=130,59
+ * ```
+ *
+ * `hover()` liest den Kasten und schiebt die Maus dann auf dessen Mitte.
+ * Fällt der Wechsel dazwischen, landet der Zeiger auf 960,54 — und der
+ * Knopf beginnt erst bei 1007,20. **Und es heilt nicht von selbst:**
+ * Chromium rechnet `:hover` an Mausbewegungen neu, nicht an
+ * Layout-Änderungen. Deshalb half das Nachfragen von `toHaveCSS` fünf
+ * Sekunden lang nichts — nachgefragt wird der Zustand, bewegt wird
+ * nichts.
+ *
+ * Die Wiederholung bewegt die Maus erneut. Im hergestellten Fehlzustand
+ * (Zeiger auf der alten Mitte) fällt die alte Form und hält die neue;
+ * beides gemessen, Einzelheiten im Status-Eintrag vom 06.12.2026.
+ *
+ * **Was NICHT hilft:** eine längere Wartezeit, `reducedMotion` oder
+ * `transition: none`. Alle drei behandeln einen Farbübergang, der hier
+ * nie das Problem war (Paragraph 5.68 — gemessen statt geschlossen).
  */
 
 const ADMIN = {
@@ -161,10 +196,18 @@ test.describe("Zeilen-Knöpfe: Schrift schwarz", () => {
     const soft = await token(page, "--color-primary-soft");
     const knopf = page.getByRole("button", { name: "Temperatur für Zimmer 101" });
 
-    await knopf.hover();
-    // `transition-colors` läuft 150 ms; ein sofortiger Vergleich träfe
-    // einen Zwischenwert.
-    await expect(knopf).toHaveCSS("background-color", soft);
+    // Überfahren und prüfen zusammen, so lange bis die Farbe steht: ein
+    // Zeiger, der neben dem Knopf gelandet ist, bleibt dort, bis ihn
+    // jemand bewegt (Modulkopf). Die innere Frist von einer Sekunde
+    // deckt den 150-ms-Farbübergang mit Luft ab.
+    await expect(async () => {
+      await knopf.hover();
+      await expect(knopf).toHaveCSS("background-color", soft, { timeout: 1_000 });
+    }).toPass({ timeout: 10_000, intervals: [250, 500, 1_000] });
+
+    // Ohne eigenen Wiederholungslauf: der Zeiger liegt jetzt nachweislich
+    // auf dem Knopf, und zwei Läufe über denselben Zustand wären zwei
+    // Zusicherungen, von denen die zweite nichts mehr herstellt.
     await expect(knopf).toHaveCSS("color", schwarz);
   });
 
