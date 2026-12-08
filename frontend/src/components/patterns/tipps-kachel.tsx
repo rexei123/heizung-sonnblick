@@ -28,14 +28,21 @@
  *
  * **Nur für den Betreiber.** Der Endpunkt ist `require_admin`, und das
  * ist nicht Vorsicht, sondern Zuständigkeit: ein Tipp schlägt vor, eine
- * **Einstellung des Hauses** zu ändern. Ein Mitarbeiter, der das auf dem
- * Dashboard liest, liest einen Auftrag, den er nicht geben kann — die
- * Liste im Reiter Analyse sieht er weiterhin.
+ * **Einstellung des Hauses** zu ändern. Ein Mitarbeiter liest hier den
+ * Satz, dass die Kachel Administratoren gehört — die Liste im Reiter
+ * Analyse sieht er weiterhin. Bis zum 08.12.2026 verschwand die Kachel
+ * für ihn ganz; der Betreiber hat an diesem Tag ausdrücklich den
+ * **Hinweis** verlangt („ohne Recht → Hinweis ‚Nur für
+ * Administratoren'"), weil eine Kachel, die einfach fehlt, von einer
+ * kaputten nicht zu unterscheiden ist. Die Anfrage geht weiterhin
+ * **nicht** hinaus (`enabled: darf`).
  *
  * **Nichts Rotes.** Die Kachel ist keine Warnung. Sie verschwindet
- * vollständig, wenn es nichts zu sagen gibt — und ebenso, wenn der Abruf
- * scheitert: eine Fehlermeldung an dieser Stelle wäre ein Alarm über eine
- * Empfehlung, und das Dashboard hat Kacheln, bei denen Rot etwas bedeutet.
+ * vollständig, solange sie lädt. Ein **gescheiterter Abruf** steht seit
+ * dem 08.12.2026 als Satz mit „Wiederholen" da und nicht als Leerstelle:
+ * vorher war ein Ausfall von „es gibt nichts vorzuschlagen" nicht zu
+ * unterscheiden, und das war der Befund des Betreibers. Der Satz ist
+ * trotzdem kein Alarm — kein Rot, keine Glocke.
  *
  * Ein **gescheitertes Wegklicken** ist davon ausgenommen und steht als
  * Satz da. Der Unterschied ist die Ursache: ein stiller Abruf, der nicht
@@ -52,9 +59,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
+import {
+  AnalyseFehler,
+  AnalyseKeinRecht,
+} from "@/components/patterns/analyse-zustand";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { fetchTipps, wegklicken, type Tipp } from "@/lib/api/analyse";
@@ -83,7 +94,7 @@ export function TippsKachel() {
    */
   const darf = darfKonfigurationAendern(user);
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ["analyse", "tipps"],
     queryFn: fetchTipps,
     enabled: darf,
@@ -106,11 +117,58 @@ export function TippsKachel() {
     onError: (err) => setFehler(fehlerText(err)),
   });
 
-  // Kein Ladeskelett: eine Kachel, die erst erscheint und dann wieder
-  // verschwindet, lässt das Raster springen. Sie ist entweder da oder
-  // nicht — und „noch nicht geladen" ist für einen Vorschlag kein Zustand,
-  // den jemand sehen muss.
-  if (!darf || data === undefined || data.tipps.length === 0) return null;
+  /**
+   * Drei Gründe, die Kachel nicht zu füllen — und früher ein Bild für
+   * alle drei: keines (08.12.2026).
+   *
+   * Hier stand `if (!darf || data === undefined || data.tipps.length === 0)
+   * return null`. Für den Betreiber heißt das: die Kachel „fehlt", und
+   * ob das Recht fehlt, die Abfrage gescheitert ist oder es gerade
+   * nichts vorzuschlagen gibt, ist nicht zu unterscheiden. Genau so
+   * gemeldet am 08.12.2026.
+   *
+   * | Zustand | Was erscheint |
+   * | --- | --- |
+   * | kein Recht | der Satz „Tipps sehen nur Administratoren" |
+   * | Fehler | Meldung **mit** „Wiederholen" |
+   * | lädt | nichts (siehe unten) |
+   * | nichts vorzuschlagen | der Satz, der das sagt |
+   *
+   * **Beim Laden weiter nichts.** Eine Kachel, die erscheint und wieder
+   * verschwindet, lässt das Raster des Dashboards springen; „noch nicht
+   * geladen" ist für einen Vorschlag kein Zustand, den jemand sehen
+   * muss. Dauerhaft werden kann dieser Zustand nicht — die Abfrage
+   * bricht nach 15 s ab (`lib/api/client.ts`) und landet dann im
+   * Fehlerzweig darüber.
+   */
+  if (!darf) {
+    return (
+      <KachelRahmen>
+        <AnalyseKeinRecht gegenstand="Tipps" />
+      </KachelRahmen>
+    );
+  }
+  if (isError) {
+    return (
+      <KachelRahmen>
+        <AnalyseFehler gegenstand="Die Tipps" onWiederholen={() => void refetch()} />
+      </KachelRahmen>
+    );
+  }
+  if (data === undefined) return null;
+  if (data.tipps.length === 0) {
+    return (
+      <KachelRahmen>
+        <p
+          className="text-text-secondary mt-4 text-sm"
+          data-testid="tipps-kachel-leer"
+        >
+          Zurzeit kein Vorschlag — es besteht nichts seit mindestens{" "}
+          {data.min_tage_folge} Tagen in Folge.
+        </p>
+      </KachelRahmen>
+    );
+  }
 
   return (
     <section
@@ -163,6 +221,35 @@ export function TippsKachel() {
           />
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * Die Hülle der Kachel ohne ihren Inhalt.
+ *
+ * Damit die vier Zustände oben dieselbe Überschrift und denselben Rand
+ * tragen: eine Kachel, die je Zustand anders aussieht, liest sich wie
+ * vier verschiedene Dinge. Die Erklärzeile unter der Überschrift gehört
+ * **nicht** hierher — sie nennt `hoechstzahl` und `min_tage_folge` aus
+ * der Antwort, und die gibt es in den anderen Zuständen nicht.
+ */
+function KachelRahmen({ children }: { children: ReactNode }) {
+  return (
+    <section
+      className="border-border bg-surface mt-6 rounded-lg border p-4 sm:p-6"
+      data-testid="tipps-kachel"
+    >
+      <h2 className="text-text-primary flex items-center gap-2 text-lg font-medium">
+        <span
+          className="material-symbols-outlined text-primary text-xl leading-none"
+          aria-hidden
+        >
+          lightbulb
+        </span>
+        Tipps
+      </h2>
+      {children}
     </section>
   );
 }

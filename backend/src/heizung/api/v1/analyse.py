@@ -53,6 +53,7 @@ from heizung.schemas.analyse import (
     EnergiesignaturRead,
     HausanalyseRead,
     HaustagRead,
+    HeizbedarfRead,
     SignaturpunktRead,
     TippRead,
     TippsRead,
@@ -100,6 +101,76 @@ def _fenster(bereich: Bereich) -> tuple[datetime, datetime]:
     return ab, bis
 
 
+def _vorfenster(ab: datetime, bis: datetime) -> tuple[datetime, datetime]:
+    """Der Vorzeitraum **gleicher Laenge**, unmittelbar vor ``ab``.
+
+    Gleiche Laenge und nicht „der Vormonat": nur so ist die Veraenderung
+    eine Aussage. Ein 7-Tage-Fenster wird mit den sieben Tagen davor
+    verglichen, die laufende Saison mit genauso vielen Tagen vor ihrem
+    Beginn — das reicht dann in die alte Saison zurueck, und das ist
+    gewollt: verglichen wird Wetter mit Wetter, nicht Kalender mit
+    Kalender.
+    """
+    laenge = bis - ab
+    return ab - laenge, ab
+
+
+async def _heizbedarf(
+    session: AsyncSession,
+    *,
+    ab: datetime,
+    bis: datetime,
+    einordnung_moeglich: bool,
+) -> HeizbedarfRead:
+    """Die Hauptzahl eines Unterreiters samt Vergleich zum Vorzeitraum.
+
+    Zwei Abfragen und nicht eine mit ``union``: die zweite ist dieselbe
+    Abfrage auf anderen Grenzen, und ein ``union`` haette die Zuordnung
+    „welche Zeile ist welches Fenster" in die Abfrage verlegt, wo sie
+    niemand mehr sieht.
+
+    **Was hier nicht gerechnet wird.** Die Richtung (weniger ist gut) und
+    die Farbe stehen nicht in der Antwort. Weniger Ventiloeffnung ist
+    nicht immer besser — bei Funkausfall ist sie auch kleiner. Die
+    Oberflaeche faerbt deshalb gruen fuer weniger und **grau** fuer mehr,
+    nie rot: die Zahl ist eine Beobachtung, kein Urteil.
+    """
+    jetzt = await hausanalyse.lies_heizbedarf(session, ab=ab, bis=bis)
+    ab_v, bis_v = _vorfenster(ab, bis)
+    vorher = await hausanalyse.lies_heizbedarf(session, ab=ab_v, bis=bis_v)
+
+    a, b = jetzt.ventil_mittel_pct, vorher.ventil_mittel_pct
+    # Kein Wert, kein Vergleich — und durch Null wird nicht geteilt. Ein
+    # Vorzeitraum mit 0,0 % kommt bei Funkausfall vor, und „unendlich
+    # mehr" ist keine Aussage, die jemand lesen will.
+    if a is None or b is None or b == 0:
+        rel: Decimal | None = None
+        punkte: Decimal | None = None
+    else:
+        rel = ((a - b) / b * Decimal(100)).quantize(Decimal("0.1"))
+        punkte = (a - b).quantize(Decimal("0.1"))
+
+    return HeizbedarfRead(
+        von=jetzt.von,
+        bis=jetzt.bis,
+        ventil_mittel_pct=a,
+        ventil_mittel_pct_vorher=b,
+        von_vorher=vorher.von,
+        bis_vorher=vorher.bis,
+        veraenderung_pct=rel,
+        veraenderung_pct_punkte=punkte,
+        volllast_h_je_zimmer_tag=(
+            (a / Decimal(100) * Decimal(24)).quantize(Decimal("0.1")) if a is not None else None
+        ),
+        ventilstunden_pct=jetzt.ventilstunden_pct,
+        zimmer_mit_daten=jetzt.zimmer_mit_daten,
+        thermostate=jetzt.thermostate,
+        ventil_messwerte=jetzt.ventil_messwerte,
+        gemessene_thermostatstunden=jetzt.gemessene_thermostatstunden,
+        einordnung_moeglich=einordnung_moeglich,
+    )
+
+
 @router.get(
     "/haus",
     response_model=HausanalyseRead,
@@ -117,6 +188,15 @@ async def lies_hausanalyse(
         von=ab.date(),
         bis=(bis - timedelta(days=1)).date(),
         index_einheit=hausanalyse.INDEX_EINHEIT,
+        heizbedarf=await _heizbedarf(
+            session,
+            ab=ab,
+            bis=bis,
+            # Dieselbe Bedingung wie im Unterreiter „Wetter und Energie":
+            # ohne Gerade gibt es kein „normal fuer diese Kaelte", und die
+            # Kachel darf dann keinen Zusatz zeigen.
+            einordnung_moeglich=hausanalyse.energiesignatur(tage) is not None,
+        ),
         tage=[HaustagRead.model_validate(t) for t in tage],
     )
 
@@ -171,6 +251,10 @@ async def lies_hausanalyse_csv(
         "Zimmer belegt",
         "Zimmer gesamt",
         "Belegungsquote %",
+        # Die Hauptzahl zuerst, die Rohzahl daneben: in der Oberflaeche
+        # steht seit dem 08.12.2026 nur noch die Hauptzahl, in der Datei
+        # bleiben beide — wer nachrechnet, braucht die Rohzahl.
+        "Ventiloeffnung Mittel %",
         f"Heizbedarf-Index ({hausanalyse.INDEX_EINHEIT})",
         "Komfortquote %",
         "Absenkstunden h",
@@ -190,6 +274,7 @@ async def lies_hausanalyse_csv(
                     str(t.zimmer_belegt),
                     str(t.zimmer_gesamt),
                     _csv_zahl(t.belegungsquote_pct),
+                    _csv_zahl(t.ventil_mittel_pct),
                     _csv_zahl(t.heizbedarf_index),
                     _csv_zahl(t.komfortquote_pct),
                     _csv_zahl(t.absenkstunden_h),
@@ -246,6 +331,9 @@ async def lies_wetter_energie(
         von=ab.date(),
         bis=(bis - timedelta(days=1)).date(),
         index_einheit=hausanalyse.INDEX_EINHEIT,
+        heizbedarf=await _heizbedarf(
+            session, ab=ab, bis=bis, einordnung_moeglich=signatur is not None
+        ),
         quelle=geosphere.QUELLENANGABE,
         stand=WetterstandRead(
             station_id=settings.wetter_station_id,

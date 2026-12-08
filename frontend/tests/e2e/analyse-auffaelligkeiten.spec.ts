@@ -15,9 +15,12 @@ import { test, expect, type Page, type Route } from "./fixtures";
  *    hat, und holt danach neu. Eine von Hand gepflegte Liste wäre eine
  *    zweite Wahrheit neben der Antwort.
  * 4. Ein Fall **ohne Wertepaar** zeigt keines — eine Zahl wäre erfunden.
- * 5. Die Kachel ist **admin-only** und verschwindet beim Mitarbeiter
- *    ganz, statt leer dazustehen. Beide Rollen ausdrücklich, nicht über
- *    den Standard der Hülle (`fixtures.ts`).
+ * 5. Die Kachel ist **admin-only**: der Mitarbeiter sieht den Satz
+ *    „Tipps sehen nur Administratoren" und keine Zeile — und die Anfrage
+ *    geht nicht hinaus. Bis zum 08.12.2026 verschwand die Kachel bei ihm
+ *    ganz; der Betreiber hat den Hinweis verlangt, weil eine fehlende
+ *    Kachel von einer kaputten nicht zu unterscheiden ist. Beide Rollen
+ *    ausdrücklich, nicht über den Standard der Hülle (`fixtures.ts`).
  * 6. **„Einstellung öffnen" führt auf die Seite, die die Antwort nennt** —
  *    geprüft am `href`, nicht am Text. Ein Knopf mit richtiger
  *    Beschriftung und falschem Ziel sieht gut aus und ist der Fehler.
@@ -539,7 +542,9 @@ test.describe("Tipps-Kachel", () => {
     });
   });
 
-  test("der Mitarbeiter sieht die Kachel nicht", async ({ page }) => {
+  test("der Mitarbeiter sieht den Hinweis und keine Zeile", async ({
+    page,
+  }) => {
     const zaehler = mockDashboard(page);
     await page.route("**/api/v1/auth/me", (r: Route) =>
       json(r, {
@@ -555,13 +560,17 @@ test.describe("Tipps-Kachel", () => {
     );
     await page.goto("/");
 
-    // Die Seite steht, die Kachel fehlt ganz — nicht leer, nicht rot.
+    // Die Seite steht, die Kachel sagt warum — nicht leer, nicht rot.
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByTestId("analyse-kein-recht")).toContainText(
+      "nur Administratoren",
+    );
     // **Erst warten, dann die Abwesenheit behaupten.** `networkidle` ist
     // hier richtig und nicht bequem: geprüft wird, dass etwas **nicht**
     // passiert, und das ist erst entschieden, wenn die Seite still ist.
     await page.waitForLoadState("networkidle");
-    await expect(page.getByTestId("tipps-kachel")).toHaveCount(0);
+    // Keine Zeile und kein Knopf: der Hinweis ist nicht die Kachel.
+    await expect(page.getByTestId("tipps-kachel-zeile")).toHaveCount(0);
     // Das Gate wirkt vor dem Abruf: die Anfrage geht nicht hinaus.
     expect(zaehler.abrufe).toBe(0);
   });

@@ -17,6 +17,14 @@
  * der Fehler aus §5.76: die Wirkung muss sichtbar sein, nicht nur
  * abwesend.
  *
+ * **Die Hauptzahl steht auch hier** (08.12.2026): mittlere
+ * Ventilöffnung in Prozent, dieselbe Kachel wie im Unterreiter Haus und
+ * aus derselben Antwort. Sie steht oben, weil dieser Reiter erklärt,
+ * *warum* sie so ist — Kälte und Heizgradtage. Die **Rohzahl** in
+ * „Ventilstunden-%" ist aus den Kacheln verschwunden; sie bleibt allein
+ * auf der Achse der Energiesignatur, und dort steht, warum (siehe
+ * `Signatur`).
+ *
  * **HGT 20/12, österreichische Definition.** Heizgrenze 12 °C,
  * Norm-Raumtemperatur 20 °C. Die deutsche VDI 2067 rechnet mit 15 °C;
  * die Quellen stehen im Handbuch und im RUNBOOK §10bo.
@@ -37,7 +45,9 @@ import {
   YAxis,
 } from "recharts";
 
+import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
 import { ChartContainer } from "@/components/patterns/chart-container";
+import { HeizbedarfKachel } from "@/components/patterns/heizbedarf-kachel";
 import {
   fetchWetterEnergie,
   type AnalyseBereich,
@@ -58,7 +68,7 @@ function zahl(wert: number | null, stellen = 1, einheit = ""): string {
 }
 
 export function AnalyseWetterEnergie({ bereich }: { bereich: AnalyseBereich }) {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "wetter-energie", bereich],
     queryFn: () => fetchWetterEnergie(bereich),
   });
@@ -76,16 +86,23 @@ export function AnalyseWetterEnergie({ bereich }: { bereich: AnalyseBereich }) {
       </header>
 
       {isLoading ? (
-        <div
-          className="bg-surface-alt mt-4 h-72 animate-pulse rounded"
-          aria-busy="true"
-        />
+        <AnalyseSkelett hoehe="h-72" />
       ) : isError || data === undefined ? (
-        <p role="alert" className="text-error mt-4 text-sm">
-          Die Wetterdaten sind nicht abrufbar.
-        </p>
+        <AnalyseFehler
+          gegenstand="Die Wetterdaten"
+          onWiederholen={() => void refetch()}
+        />
       ) : (
         <>
+          {/* Eine Kachel in einem Raster aus einer Spalte: dieselbe
+              Fläche wie im Unterreiter Haus, damit die Zahl an beiden
+              Stellen gleich aussieht und nicht wie zwei Zahlen. */}
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:max-w-xs">
+            <HeizbedarfKachel
+              heizbedarf={data.heizbedarf}
+              testId="analyse-wetter-heizbedarf"
+            />
+          </div>
           <Stand stand={data.stand} />
           {data.wetter.length === 0 ? (
             <p
@@ -305,6 +322,19 @@ function Signatur({
       <p className="text-text-secondary mt-1 text-sm">
         Heizbedarf in {einheit} über den Heizgradtagen, {signatur.tage} Tage.
         Die Gerade steigt um {zahl(signatur.steigung, 2)} je Kelvintag.
+      </p>
+      {/* **Die einzige Stelle, an der die Rohzahl stehen bleibt.** Die
+          Gerade ist auf den Index gelegt — Achsenabschnitt und Steigung
+          sind in dieser Einheit —, und die Punkte danebenzulegen, aber
+          die Achse in Prozent zu beschriften, wären zwei Einheiten in
+          einem Bild. Die Signatur in Prozent zu rechnen ist eine andere
+          Regression mit anderen Zahlen (der Nenner schwankt von Tag zu
+          Tag mit der Zahl der Messwerte); das ist eine eigene
+          Entscheidung und kein Nebeneffekt dieser Korrektur. */}
+      <p className="text-text-tertiary mt-1 text-xs">
+        Die Achse zeigt die interne Vergleichsgröße in {einheit} — die
+        Gerade ist auf sie gelegt. Die Kachel oben nennt dieselbe Lage als
+        mittlere Ventilöffnung.
       </p>
       <ChartContainer testId="analyse-signatur-chart">
         <ScatterChart margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>

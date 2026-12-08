@@ -3,7 +3,7 @@ titel: Analyse
 kategorie: Die Seiten
 stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, Einstellung öffnen, sammelt Daten
 rollen: alle
-stand: 2026-12-06
+stand: 2026-12-08
 route: /analyse
 ---
 
@@ -20,6 +20,16 @@ Tage sind Ortszeit-Tage des Hauses, und der **laufende Tag ist dabei** —
 er ist noch unvollständig, und die Spalte „Messwerte" sagt, wie viel
 hinter ihm steht.
 
+## Wenn ein Unterreiter nichts zeigt
+
+Ein **grauer, pulsierender Kasten** heißt „wird geladen" und steht höchstens
+ein paar Sekunden. Bleibt er länger stehen, ist das ein Fehler und kein
+Zustand — melden Sie ihn.
+
+Geht der Abruf schief, steht seit dem 08.12.2026 ein **Satz** da, welche
+Zahlen fehlen, und daneben der Knopf **Wiederholen**. Ein Klick holt nur
+diesen einen Unterreiter neu; die Seite muss nicht neu geladen werden.
+
 ## Unterreiter „Haus"
 
 Eine Zeile je Tag:
@@ -35,8 +45,9 @@ Eine Zeile je Tag:
 - **Außen** — aus den Wetterdaten derselben Quelle wie im zweiten
   Unterreiter.
 - **Belegung** — Anteil der belegten Zimmer, mit den Zahlen dahinter.
-- **Heizbedarf** — siehe unten, der wichtigste und der am leichtesten
-  missverstandene Wert.
+- **Ventilöffnung** — die mittlere Ventilstellung des Tages in Prozent,
+  in denselben zwei Stufen gerechnet wie „Innen". Siehe unten, der am
+  leichtesten missverstandene Wert.
 - **Komfort** — Anteil der Zeit, in der belegte Zimmer ihren Sollwert
   halten. Toleriert wird nur nach unten: ein Zimmer, das **zu warm** ist,
   hat kein Komfortproblem.
@@ -51,19 +62,54 @@ Excel ohne Nacharbeit.
 ### Der Heizbedarf ist kein Verbrauch
 
 Das Haus heizt mit Gas und hat **keinen Zähler je Zimmer**. Messbar ist
-die Ventilöffnung, und der Heizbedarf-Index ist genau das: Ventilöffnung
-in Prozent, mal der Dauer, über alle Thermostate summiert. Ein Ventil,
-das eine Stunde zu 50 Prozent offen war, trägt 50 bei.
+nur, wie weit die Ventile offen standen. Genau das steht in der Kachel:
+die **mittlere Ventilöffnung in Prozent** über den gewählten Zeitraum.
+0 Prozent heißt „alle Ventile zu", 100 Prozent „alle ganz offen".
 
-**Die Einheit heißt „Ventilstunden-%" und nie kWh.** Zwei Zimmer mit
-gleichem Index können verschieden viel Wärme aufgenommen haben, weil
-Heizkörpergröße und Vorlauftemperatur nicht eingehen. Der Wert taugt zum
-**Vergleich** — dieses Zimmer gegen jenes, diese Woche gegen die vorige —
-und nicht als Verbrauch. Wer ihn gegen die Gasrechnung hält, vergleicht
-zwei verschiedene Dinge.
+Gerechnet wird in zwei Stufen, wie bei der Innentemperatur: erst je
+Thermostat, dann je Zimmer, dann über die Zimmer. **Jedes Zimmer zählt
+einmal**, auch wenn drei Heizkörper darin hängen.
 
-Fällt ein Thermostat aus, wird der Index **kleiner**, weil nur gezählt
-wird, was gemeldet wurde. Deshalb steht die Zahl der Messwerte daneben.
+**Die Zahl ist kein Verbrauch.** Zwei Zimmer mit gleicher Ventilöffnung
+können verschieden viel Wärme aufgenommen haben, weil Heizkörpergröße
+und Vorlauftemperatur nicht eingehen. Sie taugt zum **Vergleich** —
+dieses Zimmer gegen jenes, diese Woche gegen die vorige — und nicht als
+Rechnung. Wer sie gegen die Gasrechnung hält, vergleicht zwei
+verschiedene Dinge.
+
+**Darunter steht die Veränderung** gegenüber dem Vorzeitraum gleicher
+Länge: bei 7 Tagen gegen die 7 Tage davor. Weniger steht grün, mehr
+steht grau — und nie rot. Mehr Ventilöffnung ist bei Kälte richtig, und
+weniger ist nicht immer gut: fällt ein Thermostat aus, wird die Zahl
+ebenfalls kleiner, weil nur gezählt wird, was gemeldet wurde. Deshalb
+steht die Zahl der Messwerte daneben.
+
+**„≈ 6,4 h Volllast je Zimmer und Tag"** ist dieselbe Zahl, anders
+aufgeschrieben: so lange müsste ein Ventil ganz offen stehen, um über
+den Tag auf dieselbe mittlere Öffnung zu kommen. Auch das ist ein
+Vergleichswert und keine Betriebsstunde der Heizung.
+
+**„Normal für diese Kälte"** kommt später. Die Einordnung braucht die
+Energiesignatur; solange die noch Daten sammelt, steht das auch so da.
+
+### Die alte Zahl „Ventilstunden-%"
+
+Bis zum 08.12.2026 stand in der Kachel der **Heizbedarf-Index** in der
+Einheit „Ventilstunden-%" — Ventilöffnung mal Dauer, über alle
+Thermostate summiert. Auf dem Haus waren das über sieben Tage rund
+**464 177**, und mit dieser Zahl kann niemand etwas anfangen: sie wächst
+mit jedem zusätzlichen Thermostat und mit jedem Tag Zeitraum, zwei
+Zeiträume verschiedener Länge sind damit nicht vergleichbar.
+
+Sie ist nicht verschwunden, nur nicht mehr auf der Seite: In der
+**CSV-Datei** steht sie weiter als eigene Spalte, neben der neuen
+Prozentspalte. Die Umrechnung ist eine Division durch die gemessenen
+Thermostatstunden — 464 177 geteilt durch rund 17 472 Stunden sind
+knapp 27 Prozent. Auch sie hieß nie kWh.
+
+Auf der **Achse der Energiesignatur** steht sie ebenfalls weiter: die
+Ausgleichsgerade ist auf diese Größe gelegt, und eine Achse in Prozent
+mit einer Geraden in Ventilstunden wären zwei Einheiten in einem Bild.
 
 ## Unterreiter „Wetter und Energie"
 
@@ -110,10 +156,13 @@ Mittel je Zimmer, dann über die Zimmer der Gruppe. Ein Zimmer mit zwei
 Thermostaten bringt doppelt so viele Messwerte mit wie eines mit einem —
 es wäre sonst doppelt so laut.
 
-**Heizbedarf je Zimmer, nicht als Summe.** Sonst hätte die Etage mit den
-meisten Zimmern immer den höchsten Wert, und der Vergleich würde die
-Größe der Gruppe messen. Gerechnet wird je Zimmer **mit Daten** — die
-Zahl steht in der Spalte „Zimmer" in Klammern.
+**Die Ventilöffnung zählt ebenfalls Zimmer**, in denselben zwei Stufen,
+und steht auch hier in Prozent (seit 08.12.2026 statt der Rohzahl in
+„Ventilstunden-%"). Sonst hätte die Etage mit den meisten Zimmern den
+höchsten Wert, und der Vergleich würde die Größe der Gruppe messen.
+Gerechnet wird je Zimmer **mit Daten** — die Zahl steht in der Spalte
+„Zimmer" in Klammern. Melden nicht alle davon eine Ventilstellung, sagt
+die Zelle das („2 mit Ventildaten").
 
 **Die Himmelsrichtungen sind zu vieren zusammengefasst**: Nord und
 Nordost zu **Nord**, Ost und Südost zu **Ost**, Süd und Südwest zu
@@ -251,13 +300,17 @@ Dieselben Regeln, auf das Wichtigste gekürzt: höchstens ein paar
 Vorschläge, und nur solche, die seit mehreren Tagen in Folge bestehen.
 Beide Zahlen stehen in der Kachel und kommen aus der Einstellung.
 
-Die Kachel ist **nur für den Betreiber** sichtbar. Ein Tipp schlägt vor,
-eine Einstellung des **Hauses** zu ändern; das ist eine Entscheidung des
+Die Tipps sind **nur für den Betreiber**. Ein Tipp schlägt vor, eine
+Einstellung des **Hauses** zu ändern; das ist eine Entscheidung des
 Betreibers, und ein Mitarbeiter würde dort einen Auftrag lesen, den er
-nicht geben kann. Die Liste im Reiter Analyse sieht er weiterhin.
+nicht geben kann. Er sieht an der Stelle den Satz, dass die Kachel
+Administratoren gehört — die Liste im Reiter Analyse sieht er weiterhin.
 
-Sie ist **keine Warnung**: nichts Rotes, kein Alarm, und sie verschwindet
-ganz, wenn es nichts zu sagen gibt. Jeder Tipp hat dieselben drei Wege
+Sie ist **keine Warnung**: nichts Rotes, kein Alarm. Gibt es nichts
+vorzuschlagen, steht das als Satz da; ist der Abruf gescheitert, steht
+das ebenfalls da, mit einem Knopf „Wiederholen". Bis zum 08.12.2026 war
+beides dasselbe Bild — nämlich keines —, und ein Ausfall sah aus wie
+„alles in Ordnung". Jeder Tipp hat dieselben drei Wege
 wie eine Zeile hier: „Einstellung öffnen", „Details" in diesen
 Unterreiter, und „Wegklicken" mit derselben Wirkung und demselben
 Protokoll-Eintrag. **Zurückgeholt wird hier**, nicht in der Kachel.

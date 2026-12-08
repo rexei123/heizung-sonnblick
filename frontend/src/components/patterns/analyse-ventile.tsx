@@ -33,6 +33,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
 import {
   fetchVentile,
   type AnalyseBereich,
@@ -94,7 +95,7 @@ function sortiere(
 }
 
 export function AnalyseVentile({ bereich }: { bereich: AnalyseBereich }) {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "ventile", bereich],
     queryFn: () => fetchVentile(bereich),
   });
@@ -112,14 +113,12 @@ export function AnalyseVentile({ bereich }: { bereich: AnalyseBereich }) {
       </header>
 
       {isLoading ? (
-        <div
-          className="bg-surface-alt mt-4 h-72 animate-pulse rounded"
-          aria-busy="true"
-        />
+        <AnalyseSkelett hoehe="h-72" />
       ) : isError || data === undefined ? (
-        <p role="alert" className="text-error mt-4 text-sm">
-          Die Ventil-Listen sind nicht abrufbar.
-        </p>
+        <AnalyseFehler
+          gegenstand="Die Ventil-Listen"
+          onWiederholen={() => void refetch()}
+        />
       ) : (
         <>
           <AmLimit daten={data} />
