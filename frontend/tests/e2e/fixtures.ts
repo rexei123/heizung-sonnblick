@@ -67,6 +67,7 @@ export const test = basis.extend<{
   ungemockteApiAnfragen: void;
   angemeldet: void;
   paketverlustStandard: void;
+  tippsStandard: void;
 }>({
   /**
    * Rückhalt: eine API-Anfrage, die kein Mock abdeckt, verlässt den
@@ -195,6 +196,53 @@ export const test = basis.extend<{
             von: null,
             bis: null,
           }),
+        }),
+      );
+      await use();
+    },
+    { auto: true },
+  ],
+
+  /**
+   * Standard-Antwort für die Tipps-Kachel des Dashboards (06.12.2026).
+   *
+   * **Derselbe Fall wie beim Paketverlust, eine Seite weiter.** Die
+   * Tipps-Kachel fragt auf dem Dashboard `GET /analyse/tipps` — und zwar
+   * für **jeden Administrator**, und der ist durch `angemeldet` der
+   * Standard dieser Hülle. Mit dem Rückhalt oben heißt das: jede
+   * Spec-Datei, die das Dashboard öffnet, fällt um. Im Lauf vom
+   * 05.12.2026 (Frontend CI 47516174124, PR #457) waren es **51
+   * Fehlschläge in vier Dateien** — `kacheln-gleiche-hoehe` (9),
+   * `ok-kacheln-gruen` (23), `sprint-14c-dashboard` (14),
+   * `sprint-15f-occupancy-import` (5) —, alle mit genau einer
+   * ungemockten Route in der Meldung. Keiner dieser Tests prüft Tipps;
+   * sie prüfen Kachelhöhen, Icon-Farben und die Belegungsliste.
+   *
+   * **Die leere Liste ist der unauffälligste Zustand.** Ohne Tipps gibt
+   * die Kachel `null` zurück und steht nicht im Raster — die Höhen- und
+   * Farbtests messen damit dasselbe wie vor der Kachel. Ein Standard mit
+   * einem Tipp darin würde ihnen eine Kachel unterschieben, auf die sie
+   * nicht gefasst sind.
+   *
+   * Die beiden Zahlen sind die Vorgaben des Backends
+   * (`tipps_max`, `tipps_min_tage_folge` in `config.py`), damit der
+   * Standard die Wirklichkeit abbildet und nicht eine Bequemlichkeit.
+   * Gelesen werden sie von keinem Test hier — die Kachel ist leer.
+   *
+   * Die Grenze des Musters gilt wie darüber: lesend, auf jeder Seite
+   * dieser Art, ohne Zustand, den ein Test prüfen könnte. Ein eigener
+   * `page.route()` gewinnt gegen diesen hier, und
+   * `analyse-auffaelligkeiten.spec.ts` nutzt das samt Abruf-Zähler.
+   */
+  tippsStandard: [
+    async ({ page, ungemockteApiAnfragen }, use) => {
+      void ungemockteApiAnfragen;
+
+      await page.route(/.*\/api\/v1\/analyse\/tipps(\?.*)?$/, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ tipps: [], hoechstzahl: 3, min_tage_folge: 3 }),
         }),
       );
       await use();

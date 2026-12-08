@@ -1326,6 +1326,22 @@ Pattern in `tests/test_health_compute.py` als Referenz. T7-Backlog:
 Konsolidierung als wiederverwendbarer Helper in `tests/conftest.py`,
 weil Sprint 12 das in MQTT-Subscriber-Tests genauso brauchen wird.
 
+**Nachtrag 06.12.2026 — der zweite Akteur muss kein Test sein.** Auf
+``event_log`` laeuft ein Verdichtungs-Auftrag aus Migration ``0043``, im
+Hintergrund der Datenbank; er hat einen Gesamtlauf rot gemacht, waehrend
+derselbe Test einzeln gruen blieb. Drei Regeln:
+
+1. **Anhalten wirkt nur nach vorn.** Der Auftrag kann **vor** dem Modul
+   gelaufen sein, und kein Anhalten nimmt das zurueck: den Zustand, den
+   eine Zusicherung behauptet, stellt die Fixture **am Anfang** her.
+2. **Zaehler entlasten den falschen Taeter.** ``total_runs = 0`` heisst
+   „dieses Objekt lief nie", nicht „hier lief nichts" —
+   ``test_migrations_roundtrip`` legt die Policy neu an (``job_id`` 1264
+   -> 1324 in einem Lauf). Erst Kennung und Anlegezeit pruefen (5.68).
+3. **Spur:** einzeln gruen, nur im Gesamtlauf rot, Zusicherung ueber die
+   **ganze** Datenbank? ``timescaledb_information.jobs`` lesen. Beleg:
+   ``docs/status/2026-12-06-fluechtiger-test-verdichten.md``.
+
 ### 5.40 §5.1-Verletzung in T4 Diagnose-Phase (Sprint 11 T4)
 
 §5.1 (STOP, NACHDENKEN, DIAGNOSE bei Fail) gilt auch wenn Bugs
@@ -1524,8 +1540,13 @@ Pre-Push-Backend-Skript (vor Push bei neuen DB-Tests):
 docker run -d --name heizung-test-db --rm \
   -e POSTGRES_USER=heizung -e POSTGRES_PASSWORD=heizung_test \
   -e POSTGRES_DB=heizung_test -p 5433:5432 \
-  timescale/timescaledb:latest-pg16
-docker exec heizung-test-db pg_isready -U heizung -d heizung_test
+  --tmpfs /var/lib/postgresql/data:rw,mode=0700,uid=70,gid=70 \
+  timescale/timescaledb:latest-pg16 \
+  -c timescaledb.enable_job_execution_logging=on
+# bereit? eine echte Abfrage, nicht pg_isready — der antwortet beim
+# ersten Start dem voruebergehenden Init-Server (RUNBOOK §10i.2)
+until docker exec heizung-test-db psql -U heizung -d heizung_test \
+  -At -c "SELECT 1" >/dev/null 2>&1; do sleep 1; done
 # (PowerShell: $env:TEST_DATABASE_URL=...)
 TEST_DATABASE_URL=postgresql+asyncpg://heizung:heizung_test@localhost:5433/heizung_test \
 DATABASE_URL=$TEST_DATABASE_URL \
@@ -4122,6 +4143,48 @@ war erfüllt und hat nicht genügt), §5.55 (ein grüner Lauf, der nichts
 geprüft hat), §5.76 (Wirkung statt Mechanik: `df` hat es gezeigt, der
 Status nicht), §5.88 (eine Zusicherung auf die Stelle statt auf die ganze
 Datei), RUNBOOK §10bh und §10bm.
+
+### 5.95 Eine Ortszeit-Mitternacht, die `.date()` auf den Vortag legt (05.12.2026)
+
+`time_bucket('1 day', time, 'Europe/Vienna')` gibt die **Ortszeit**-
+Mitternacht zurück — als `timestamptz`, also als Zeitpunkt. Im Winter ist
+das `2026-12-05T00:00+01:00`, und derselbe Zeitpunkt in UTC ist
+`2026-12-04T23:00Z`. asyncpg liefert ihn als UTC-`datetime`, und
+`.date()` darauf ergibt **den 4.** — einen Tag zu früh.
+
+Gefunden beim ersten Lauf von `services/wetter.lies_aussentage` gegen die
+echte Datenbank: 36 Messwerte vom 05.12. standen als Tageszeile des
+04.12. da. **Der Fehler ist unsichtbar**, weil die Zeile plausibel
+aussieht: ein Tag, ein Mittelwert, nichts fehlt. Sichtbar wird er erst
+neben einer zweiten Reihe — Belegung, Heizbedarf, Gasrechnung —, und dann
+ist die Verschiebung eine Aussage über den falschen Tag.
+
+**Richtig:** erst in die Ortszone, dann der Tag.
+
+```python
+zone = ZoneInfo(DEFAULT_HOTEL_TIMEZONE)
+tag = zeile.tag.astimezone(zone).date()   # nicht zeile.tag.date()
+```
+
+**Dasselbe gilt für `::date` in SQL.** Ein `t.tag::date` liest den
+Zeitpunkt in der **Sitzungszone** des Servers (bei uns UTC) und hat
+genau denselben Fehler — nur ohne Python-Code, in dem man ihn sucht. Wer
+den Tag als Tag braucht, lässt die Marke als `timestamptz` kommen und
+rechnet sie oben um, oder schreibt `AT TIME ZONE` explizit dazu.
+
+**Die Probe, und sie kostet eine Minute:** einen Messwert um **23:30
+UTC** schreiben und prüfen, in welcher Tageszeile er landet. Im Winter
+muss es der **Folgetag** sein. Ein Test, der nur Werte um die Mittagszeit
+prüft, ist gegen diese Klasse blind — und Mittagswerte sind das, was man
+beim Schreiben eines Tests zuerst hinschreibt.
+(`test_wetter.py::test_der_tag_ist_ein_ortszeit_tag`)
+
+**Querverweise:** §5.74 (Kalendertag-Strings im Frontend nie durch
+`new Date()` — dieselbe Wurzel, eine Ebene höher), §5.65 (UTC-Wallclock
+gegen Lokal-Konfiguration in der Engine — dieselbe Wurzel, eine Ebene
+tiefer), §5.59 (zwei Zeitquellen in einem Test), §5.53 (die Zone steht in
+Migration `0045` **und** in `rules.constants`; ein Test hält sie
+gegeneinander), RUNBOOK §10bo.
 
 ---
 

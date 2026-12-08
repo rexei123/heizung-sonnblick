@@ -2782,21 +2782,64 @@ docker run -d --name heizung-test-db --rm \
   -e POSTGRES_PASSWORD=heizung_test \
   -e POSTGRES_DB=heizung_test \
   -p 5433:5432 \
-  timescale/timescaledb:latest-pg16
+  --tmpfs /var/lib/postgresql/data:rw,mode=0700,uid=70,gid=70 \
+  timescale/timescaledb:latest-pg16 \
+  -c timescaledb.enable_job_execution_logging=on
 ```
 
 Port-Mapping `5433:5432` lokal — vermeidet Konflikt mit
-`docker-compose.yml`-Dev-DB auf `5432`. Volumen ist nicht gemountet,
-DB ist nicht-persistent: nach `docker stop` weg, naechste Session
-hat frische DB.
+`docker-compose.yml`-Dev-DB auf `5432`.
+
+**Die Datenbank ist flüchtig, und das erzwingt jetzt der Befehl**
+(Entscheidung des Betreibers vom 06.12.2026). `--tmpfs` legt das
+Datenverzeichnis in den Arbeitsspeicher: kein Volumen, nichts auf der
+Platte, bei jedem Start eine frische Datenbank mit frischen Migrationen.
+Geprüft am 06.12.2026 — `docker inspect` meldet `AutoRemove=true`, **null**
+Volumen und keine Restart-Policy.
+
+`mode=0700,uid=70,gid=70` ist keine Zierde. Ein tmpfs steht
+standardmäßig auf `1777`, und `initdb` verweigert ein Datenverzeichnis,
+auf das Gruppe oder Welt zugreifen darf. `postgres` ist in diesem
+Alpine-Image **uid 70** — gemessen, nicht die 999 der Debian-Images.
+
+`-c timescaledb.enable_job_execution_logging=on` schaltet das Protokoll
+der Hintergrund-Aufträge ein. In der Vorgabe (`off`) hinterlässt ein
+**erfolgreicher** Auftrag keine Zeile in
+`_timescaledb_internal.bgw_job_stat_history` — deshalb ließ sich der
+flüchtige Testlauf vom 06.12.2026 nur rekonstruieren und nicht belegen
+(`docs/status/2026-12-06-fluechtiger-test-verdichten.md`). Geprüft:
+`SHOW timescaledb.enable_job_execution_logging` → `on`, Quelle
+`command line`.
+
+**Warum der Befehl so ausdrücklich ist.** Bis zum 06.12.2026 stand hier
+nur „Volumen ist nicht gemountet, DB ist nicht-persistent" — und der
+Container, der wirklich lief, war vom **14.10.2026**, ohne `--rm`, mit
+`restart: unless-stopped` und einem Volumen: 53 Tage alte Daten, während
+drei Zeilen darüber von einer frischen Datenbank die Rede war. Genau
+darin lagen die beiden Vorbedingungen des flüchtigen Laufs — leere alte
+Chunks und ein fälliger Verdichtungs-Auftrag. Eine Eigenschaft, die der
+Befehl **erzwingt**, hält; eine, die er nur beschreibt, hält so lange,
+bis jemand anders startet (Paragraph 5.77).
 
 ### 10i.2 Container bereit verifizieren
 
 ```bash
-docker exec heizung-test-db pg_isready -U heizung -d heizung_test
+for i in $(seq 1 40); do
+  docker exec heizung-test-db psql -U heizung -d heizung_test -At -c "SELECT 1" \
+    >/dev/null 2>&1 && { echo "bereit nach ${i}s"; break; }
+  sleep 1
+done
 ```
 
-Erwartung: `/var/run/postgresql:5432 - accepting connections`.
+Erwartung: `bereit nach 1s` (mit tmpfs; mit Volumen etwas länger).
+
+**Nicht `pg_isready`** (korrigiert am 06.12.2026). Der Einstiegspunkt des
+Images fährt beim ersten Start einen **vorläufigen** Server hoch, legt
+Benutzer und Datenbank an und fährt ihn wieder herunter. `pg_isready`
+antwortet diesem vorläufigen Server mit `accepting connections` — und die
+nächste Abfrage bekommt dann `FATAL: the database system is shutting
+down`. Am 06.12.2026 genau so passiert. Eine echte Abfrage in einer
+Schleife wartet auf den Server, der bleibt.
 
 ### 10i.3 Tests gegen Container laufen (Backend-Dir)
 
@@ -14505,3 +14548,166 @@ Wartungsfenster, in dem 1883 ausdrücklich **nicht** angefasst wird),
 §5.53 (eine Wahrheit an einer Stelle), §5.68 (Befund statt Behauptung),
 `docs/status/2026-11-07-vorfall-1883-sperre.md`,
 `docs/status/2026-12-01-port-1883-hotel-ip.md`.
+
+## 10bo. Wetterdaten: woher sie kommen, was bei Ausfall passiert
+
+**Stand 05.12.2026.** Seit dem 05.12.2026 zeichnet die Anlage Wetter auf
+— Messwerte alle zehn Minuten, eine Prognose alle drei Stunden. Die
+Grundlage für den späteren wettergeführten Algorithmus (Spezifikation E),
+und heute schon die Grundlage des Reiters „Analyse".
+
+### Die Quelle
+
+**GeoSphere Austria Data Hub**, `https://dataset.api.hub.geosphere.at`.
+Schlüssellos, CC BY 4.0, kommerzielle Nutzung erlaubt. Die Nennung
+„Datenquelle: GeoSphere Austria - https://data.hub.geosphere.at" steht
+**sichtbar** im Unterreiter „Wetter und Energie"; sie ist Lizenzpflicht
+und kein Höflichkeitstext. Der Satz steht als `QUELLENANGABE` in
+`services/geosphere.py` an einer Stelle.
+
+Zwei Ressourcen:
+
+| Was | Ressource | Takt |
+|---|---|---|
+| Messwerte einer TAWES-Station | `station/historical/tawes-v1-10min` | 10 min |
+| Prognose am Hotelstandort | `timeseries/forecast/nwp-v2-1h-1km` | 3 h |
+
+Die **v1**-Endpunkte sind abgeschaltet; wer eine alte URL findet, hat
+eine historische Fundstelle vor sich.
+
+### Welche Station — und warum zwei
+
+Gemessen am 05.12.2026 gegen die API, nicht aus einer Karte abgelesen:
+
+| Station | Nummer | Entfernung | TL/RF/FF/SO | GLOW (Globalstrahlung) |
+|---|---|---|---|---|
+| **ZELL AM SEE** | `11144` | ~3 km | ja | **in jedem Zeitfenster `null`** |
+| **MITTERSILL** | `11073` | ~20 km | ja | ja (gemessen: 8 und 31 W/m²) |
+
+Die nächstgelegene Station ist damit die **Hauptstation** (Temperatur,
+Feuchte, Wind, Sonnenscheindauer), die Globalstrahlung kommt von der
+**zweiten**. Beide stehen in den Einstellungen
+(`WETTER_STATION_ID`, `WETTER_STRAHLUNG_STATION_ID`), und die Zeilen
+tragen die Stationsnummer im Primärschlüssel — zwei Stationen schreiben
+sich damit nicht gegenseitig zu.
+
+**Die Prognose wird auf einen Gitterpunkt gerundet.** Das 1-km-Raster
+liegt am 05.12.2026 rund 300 m vom Hotel entfernt; die Antwort nennt den
+Punkt selbst in `features[0].geometry.coordinates`. Das ist die Auflösung
+und kein Fehler — die Oberfläche nennt deshalb den Standort und nicht die
+Koordinate.
+
+**Das Risiko, benannt:** die Station steht nicht am Haus. Für den Reiter
+„Analyse" ist das in Ordnung (Tagesmittel über ein Tal ändern sich über
+drei Kilometer wenig); für eine Steuerung später ist der **Prognosepunkt**
+die bessere Quelle, weil er am Hotelstandort gerechnet wird.
+
+### Was bei Ausfall passiert — und was nicht
+
+**Die Heizung hängt an keinem dieser Werte.** Sie regelt gegen Messwerte
+aus dem Haus, und das bleibt so, bis der Algorithmus kommt (Spezifikation
+E). Fällt die Wetterquelle aus:
+
+* Der Task schreibt eine Protokollzeile (`wetter_messwerte_ausfall` bzw.
+  `wetter_prognose_ausfall`) und endet ohne Fehler.
+* **Kein Alarm, keine Mail.** Ein Melder für eine Datenquelle, die heute
+  nichts steuert, wäre ein Melder, den niemand braucht und den nach drei
+  Wochen jeder übergeht (§5.79).
+* Der nächste Lauf holt dieselbe Spanne erneut. Jeder Lauf fragt die
+  letzten `WETTER_RUECKBLICK_H` Stunden (Vorgabe 6) ab, und der `UPSERT`
+  füllt Lücken je Spalte mit `COALESCE` — **eine Lücke heilt damit von
+  selbst**, solange die Quelle innerhalb dieses Fensters zurückkommt.
+* Eine Station, die schweigt, hält die zweite nicht auf: die Stationen
+  werden einzeln abgefragt und einzeln gefangen.
+
+**Was dafür überwacht wird, ist die Wirkung** (§5.76): wie viele Tage
+Wetter vorliegen, steht im Reiter „Analyse" im Kasten oben. Bleibt die
+Zahl stehen, sieht man es dort — und nicht an einem grünen Task-Status.
+Unter `WETTER_MIN_TAGE` (Vorgabe 14) zeigt die Seite „sammelt Daten", und
+die wetterabhängigen Auffälligkeiten (Regel 6 und 20) urteilen nicht.
+
+### Nachsehen, ob Wetter ankommt
+
+**SSH (Server, root):**
+
+```bash
+docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml \
+  exec -T db psql -U heizung -d heizung -c \
+  "SELECT station_id, count(*) AS messwerte,
+          count(global_radiation_wm2) AS mit_strahlung,
+          max(time) AS letzte
+     FROM weather_observation GROUP BY 1 ORDER BY 1;"
+```
+
+Erwartet: zwei Zeilen; `letzte` nicht älter als etwa 20 Minuten (zwei
+Takte); `mit_strahlung` **nur** bei der Strahlungsstation von null
+verschieden — bei `11144` ist 0 der richtige Wert und kein Befund.
+
+Die Prognose:
+
+```bash
+docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml \
+  exec -T db psql -U heizung -d heizung -c \
+  "SELECT ref_time, count(*) AS stunden, min(valid_time), max(valid_time)
+     FROM weather_forecast GROUP BY 1 ORDER BY 1 DESC LIMIT 3;"
+```
+
+Erwartet: der jüngste Lauf nicht älter als etwa 3,5 Stunden, 50 bis 61
+Stunden je Lauf. **Ein Lauf wird nie nachgebessert** (`DO NOTHING`): was
+er sagte, bleibt, was er sagte — nur so ist später zu messen, wie gut er
+war.
+
+Die Tasks im Protokoll:
+
+```bash
+docker logs deploy-celery_worker-1 --tail 200 2>&1 | grep -E "wetter_(messwerte|prognose)"
+```
+
+### Heizgradtage: HGT 20/12, österreichische Definition
+
+Ein **Heiztag** ist ein Tag mit Außen-Tagesmittel **unter 12 °C**; die
+Heizgradtage eines solchen Tages sind **20 °C minus Tagesmittel**,
+Einheit Kelvintage (Kd). An milden Tagen null.
+
+Die Zahlen stehen als `HEIZGRENZE_C` und `RAUMTEMPERATUR_NORM_C` in den
+Einstellungen, nicht im Code verstreut.
+
+**Quellen** (geprüft am 05.12.2026):
+
+* **ÖNORM B 8135** definiert HGT 20/12 für Österreich (die Norm selbst
+  ist kostenpflichtig; die Definition ist in der Fachliteratur und in
+  Hochschularbeiten wiedergegeben).
+* **Energiebericht der Stadt Wien**, Abschnitt Klimabedingungen:
+  `https://wien.gv.at/spezial/energiebericht/einflussfaktoren-auf-energiegrossen/klimabedingungen/`
+  — nennt Heizgradtage mit Heizgrenze 12 °C und Raumtemperatur 20 °C.
+* **energiesparhaus.at**, Fachbegriff „HGT":
+  `https://energiesparhaus.at/fachbegriffe/hgt.htm`.
+* **Land Niederösterreich** veröffentlicht HGT-20/12-Reihen je Bezirk.
+
+**Nicht verwendet: VDI 2067.** Die deutsche Richtlinie rechnet mit
+Heizgrenze **15 °C** und liefert deshalb andere Zahlen. Wer die 12 für
+einen Tippfehler hält und sie „korrigiert", rechnet eine andere Größe und
+vergleicht sie dann mit österreichischen Reihen. Ein Test hält die 12
+fest (`test_hausanalyse.py::test_heizgradtage_nach_oesterreichischer_definition`).
+
+**Was nicht belegbar war:** die Seite von Statistik Austria zu
+Heizgradtagen antwortete am 05.12.2026 mit **404**. Sie steht deshalb
+nicht in der Liste — eine Quelle, die niemand öffnen kann, ist kein
+Beleg (§5.68).
+
+### Was hier nicht steht
+
+**Kein Rückweg-Befehl**, weil es nichts abzuschalten gibt, das etwas
+steuert: wer die Aufzeichnung stoppen will, nimmt die beiden
+Beat-Einträge aus `celery_app.py` — und verliert damit nur die Analyse,
+nicht die Heizung. **Keine Funkbefehle**: dieser Abschnitt berührt kein
+Gerät.
+
+**Querverweise:** §5.76 (Wirkung überwachen statt Mechanik — der Grund
+gegen einen Wetter-Alarm), §5.79 (ein Melder, dem niemand glaubt), §5.53
+(eine Wahrheit an einer Stelle — die Zeitzone steht in Migration `0045`
+**und** in `rules.constants`, ein Test hält sie gegeneinander), §5.68
+(Befund statt Behauptung — die Stationswahl ist gemessen, nicht
+abgeleitet), §5.74 (Kalendertag-Strings nie durch `new Date()`),
+`docs/specs/2026-12-05-analyse-tipps.md` (die Spezifikation),
+`docs/status/2026-12-05-analyse-wetter.md`.
