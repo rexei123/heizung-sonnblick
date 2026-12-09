@@ -28,14 +28,20 @@
  *
  * **Nur für den Betreiber.** Der Endpunkt ist `require_admin`, und das
  * ist nicht Vorsicht, sondern Zuständigkeit: ein Tipp schlägt vor, eine
- * **Einstellung des Hauses** zu ändern. Ein Mitarbeiter liest hier den
- * Satz, dass die Kachel Administratoren gehört — die Liste im Reiter
- * Analyse sieht er weiterhin. Bis zum 08.12.2026 verschwand die Kachel
- * für ihn ganz; der Betreiber hat an diesem Tag ausdrücklich den
- * **Hinweis** verlangt („ohne Recht → Hinweis ‚Nur für
- * Administratoren'"), weil eine Kachel, die einfach fehlt, von einer
- * kaputten nicht zu unterscheiden ist. Die Anfrage geht weiterhin
- * **nicht** hinaus (`enabled: darf`).
+ * **Einstellung des Hauses** zu ändern. Für einen Mitarbeiter ist die
+ * Kachel **gar nicht da** — kein Rahmen, keine Überschrift, kein
+ * Hinweis; die Liste im Reiter Analyse sieht er weiterhin. Die Anfrage
+ * geht nicht hinaus (`enabled: darf`).
+ *
+ * Diese Stelle hat am 08.12.2026 kurz einen Hinweis getragen („Tipps
+ * sehen nur Administratoren"), und der Betreiber hat ihn am 09.12.2026
+ * wieder gestrichen: die Entscheidung vom 05.12. steht. Ein Mitarbeiter
+ * soll nicht lesen, dass es hier etwas gibt, das ihm nicht gehört — ein
+ * Hinweis auf eine Zuständigkeit ist für ihn keine Information, sondern
+ * eine Tür ohne Griff. Der Zweck des Hinweises (einen Ausfall von
+ * „nichts vorzuschlagen" unterscheidbar machen) bleibt erfüllt, aber
+ * dort, wo er hingehört: beim **Betreiber**, der die Kachel sieht
+ * (Fehlerzweig mit „Wiederholen", unten).
  *
  * **Nichts Rotes.** Die Kachel ist keine Warnung. Sie verschwindet
  * vollständig, solange sie lädt. Ein **gescheiterter Abruf** steht seit
@@ -62,10 +68,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
-import {
-  AnalyseFehler,
-  AnalyseKeinRecht,
-} from "@/components/patterns/analyse-zustand";
+import { AnalyseFehler } from "@/components/patterns/analyse-zustand";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { fetchTipps, wegklicken, type Tipp } from "@/lib/api/analyse";
@@ -118,21 +121,26 @@ export function TippsKachel() {
   });
 
   /**
-   * Drei Gründe, die Kachel nicht zu füllen — und früher ein Bild für
-   * alle drei: keines (08.12.2026).
+   * Vier Gründe, die Kachel nicht zu füllen — und früher ein Bild für
+   * alle vier: keines (behoben am 08.12.2026).
    *
    * Hier stand `if (!darf || data === undefined || data.tipps.length === 0)
    * return null`. Für den Betreiber heißt das: die Kachel „fehlt", und
-   * ob das Recht fehlt, die Abfrage gescheitert ist oder es gerade
-   * nichts vorzuschlagen gibt, ist nicht zu unterscheiden. Genau so
-   * gemeldet am 08.12.2026.
+   * ob die Abfrage gescheitert ist oder es gerade nichts vorzuschlagen
+   * gibt, ist nicht zu unterscheiden. Genau so gemeldet am 08.12.2026.
    *
    * | Zustand | Was erscheint |
    * | --- | --- |
-   * | kein Recht | der Satz „Tipps sehen nur Administratoren" |
+   * | kein Recht | **nichts** — für einen Mitarbeiter gibt es die Kachel nicht |
    * | Fehler | Meldung **mit** „Wiederholen" |
    * | lädt | nichts (siehe unten) |
    * | nichts vorzuschlagen | der Satz, der das sagt |
+   *
+   * Die erste Zeile ist die Ausnahme von der Regel „jeder Zustand hat
+   * ein Bild", und sie ist gewollt: ein fehlendes Recht ist kein
+   * Zustand **dieser Kachel**, sondern eine Aussage darüber, wessen
+   * Dashboard das ist. Unterscheidbar sein muss ein Ausfall, und das ist
+   * er — für die Person, die die Kachel überhaupt sieht.
    *
    * **Beim Laden weiter nichts.** Eine Kachel, die erscheint und wieder
    * verschwindet, lässt das Raster des Dashboards springen; „noch nicht
@@ -141,13 +149,7 @@ export function TippsKachel() {
    * bricht nach 15 s ab (`lib/api/client.ts`) und landet dann im
    * Fehlerzweig darüber.
    */
-  if (!darf) {
-    return (
-      <KachelRahmen>
-        <AnalyseKeinRecht gegenstand="Tipps" />
-      </KachelRahmen>
-    );
-  }
+  if (!darf) return null;
   if (isError) {
     return (
       <KachelRahmen>
@@ -228,9 +230,9 @@ export function TippsKachel() {
 /**
  * Die Hülle der Kachel ohne ihren Inhalt.
  *
- * Damit die vier Zustände oben dieselbe Überschrift und denselben Rand
+ * Damit die Zustände oben dieselbe Überschrift und denselben Rand
  * tragen: eine Kachel, die je Zustand anders aussieht, liest sich wie
- * vier verschiedene Dinge. Die Erklärzeile unter der Überschrift gehört
+ * verschiedene Dinge. Die Erklärzeile unter der Überschrift gehört
  * **nicht** hierher — sie nennt `hoechstzahl` und `min_tage_folge` aus
  * der Antwort, und die gibt es in den anderen Zuständen nicht.
  */

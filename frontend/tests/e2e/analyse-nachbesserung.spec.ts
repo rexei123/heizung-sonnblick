@@ -332,3 +332,196 @@ test.describe("Analyse: kein dauerhaftes Skelett", () => {
     await expect(page.getByTestId("analyse-skelett")).toHaveCount(0);
   });
 });
+
+/**
+ * Die Achse der Energiesignatur (Nachtrag vom 09.12.2026).
+ *
+ * Bis dahin war sie die **letzte** Stelle der Oberfläche mit der
+ * internen Vergleichsgröße („Ventilstunden-%"), und das mit Begründung:
+ * die Gerade des Backends ist auf diese Größe gelegt. Der Betreiber hat
+ * die Umstellung verlangt, und sie ist gefahrlos, weil der Teiler
+ * **fest** ist — Thermostate × 24 h. Punkte und Gerade werden mit
+ * demselben Teiler umgerechnet, die Regression bleibt dieselbe.
+ *
+ * Geprüft wird deshalb nicht nur der Text, sondern die **Achse**: jede
+ * Teilung muss ≤ 100 sein. Das ist die Zusicherung, die rot wird, wenn
+ * jemand die Punkte umrechnet und die Gerade vergisst (oder umgekehrt) —
+ * dann sprengt die vergessene Reihe die Skala auf Zehntausender.
+ */
+const SIGNATUR = {
+  achse: "1200.0",
+  // 3744 / (104 × 24) = 1,50 Prozentpunkte je Kelvintag.
+  steigung: "3744.0",
+  tage: 21,
+  punkte: [
+    {
+      tag: "2026-12-07",
+      hgt: "22.0",
+      // 66311 / 2496 = 26,6 %
+      index: "66311.0",
+      // 62400 / 2496 = 25,0 %
+      erwartet: "62400.0",
+      abweichung_pct: "6.3",
+      ausreisser: false,
+    },
+    {
+      tag: "2026-12-06",
+      hgt: "15.0",
+      // 74880 / 2496 = 30,0 % gegen 49920 / 2496 = 20,0 % erwartet
+      index: "74880.0",
+      erwartet: "49920.0",
+      abweichung_pct: "50.0",
+      ausreisser: true,
+    },
+  ],
+};
+
+const WETTER_ENERGIE = {
+  bereich: "7d",
+  von: "2026-12-01",
+  bis: "2026-12-07",
+  index_einheit: "Ventilstunden-%",
+  heizbedarf: HEIZBEDARF_WENIGER,
+  quelle: "Quelle: GeoSphere Austria Data Hub, CC BY 4.0",
+  stand: {
+    station_id: "11803",
+    strahlung_station_id: null,
+    tage: 21,
+    min_tage: 14,
+    reicht: true,
+    erste: "2026-11-17T00:00:00Z",
+    letzte: "2026-12-07T23:00:00Z",
+    messwerte: 504,
+  },
+  wetter: [
+    {
+      tag: "2026-12-07",
+      mittel_c: "-2.0",
+      min_c: "-6.0",
+      max_c: "1.0",
+      sonne_h: "2.0",
+      strahlung_mittel_wm2: null,
+      hgt_kd: "22.0",
+      messwerte: 24,
+    },
+  ],
+  signatur: SIGNATUR,
+};
+
+test.describe("Analyse: Energiesignatur in Prozent", () => {
+  async function mockWetter(page: Page, signatur: unknown = SIGNATUR) {
+    await mockHaus(page);
+    await page.route(/.*\/api\/v1\/analyse\/wetter-energie(\?.*)?$/, (r: Route) =>
+      json(r, { ...WETTER_ENERGIE, signatur }),
+    );
+  }
+
+  test("die Achse zeigt Prozent, nicht die Rohzahl", async ({ page }) => {
+    await mockWetter(page);
+    await page.goto("/analyse");
+    await page.getByTestId("analyse-reiter-wetter").click();
+
+    const block = page.getByTestId("analyse-signatur");
+    await expect(block).toContainText("Ø Ventilöffnung");
+    // Die Steigung ist durch denselben Teiler geteilt: 3744 / 2496.
+    await expect(block).toContainText("1,50 Prozentpunkte je Kelvintag");
+    // Der Nenner steht da, damit die Zahl nachrechenbar ist.
+    await expect(block).toContainText("104 Thermostate");
+    // Nirgends mehr die interne Größe — und auch nicht ihr Zahlenwert.
+    await expect(block).not.toContainText("Ventilstunden");
+    await expect(block).not.toContainText("66311");
+  });
+
+  test("jede Teilung der Achse ist ein Prozentwert", async ({ page }) => {
+    await mockWetter(page);
+    await page.goto("/analyse");
+    await page.getByTestId("analyse-reiter-wetter").click();
+    await expect(page.getByTestId("analyse-signatur-chart")).toBeVisible();
+
+    // Über das `name` der Achse und nicht über eine recharts-Klasse: die
+    // Teilungs-Texte liegen in einer eigenen Ebene neben der Achse
+    // (recharts v3), und `name` ist unser eigener Code.
+    const teilungen = page
+      .getByTestId("analyse-signatur-chart")
+      .locator('text[name="Ø Ventilöffnung"]');
+    await expect.poll(() => teilungen.count()).toBeGreaterThan(1);
+    // `allTextContents` und nicht `allInnerTexts`: ein SVG-`text` hat
+    // kein `innerText`, die Liste käme als `undefined` zurück.
+    for (const text of await teilungen.allTextContents()) {
+      const wert = Number(text.replace(/[^\d.,-]/g, "").replace(",", "."));
+      expect(
+        wert,
+        `Teilung „${text}" ist keine Ventilöffnung — eine der beiden ` +
+          "Reihen (Punkte, Gerade) ist nicht umgerechnet",
+      ).toBeLessThanOrEqual(100);
+    }
+  });
+
+  test("die Gerade ist die Gerade und nicht die Verbindung der Punkte", async ({
+    page,
+  }) => {
+    /**
+     * Der Nachweis zum Fehler vom 09.12.2026.
+     *
+     * Vorher stand die Gerade als zweites `Scatter` mit
+     * `dataKey="erwartet"` da — und recharts nimmt für ein `Scatter` die
+     * Koordinaten der **Achse**, nicht diesen Schlüssel. Der
+     * gestrichelte Pfad lief deshalb genau durch die Messpunkte.
+     *
+     * Geprüft wird darum die **Geometrie**: der Ausreißer (30,0 %) muss
+     * über der Linie liegen, die an seiner Stelle bei 20,0 % verläuft.
+     * Lief die Linie durch die Punkte, wäre der Abstand null.
+     */
+    await mockWetter(page);
+    await page.goto("/analyse");
+    await page.getByTestId("analyse-reiter-wetter").click();
+    const chart = page.getByTestId("analyse-signatur-chart");
+    await expect(chart).toBeVisible();
+
+    const d =
+      (await chart.locator("path.recharts-line-curve").getAttribute("d")) ?? "";
+    const enden = [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)]
+      .map((m) => ({ x: Number(m[1]), y: Number(m[2]) }))
+      .sort((a, b) => a.x - b.x);
+    expect(enden, `Linie mit zwei Enden erwartet, d="${d}"`).toHaveLength(2);
+    const [links, rechts] = enden;
+    if (links === undefined || rechts === undefined) throw new Error("kein Ende");
+
+    // Der Ausreißer trägt die Warnfarbe — das ist der Tag mit 30,0 %.
+    const punkt = chart.locator('path[fill="var(--color-warning)"]');
+    const px = Number(await punkt.getAttribute("cx"));
+    const py = Number(await punkt.getAttribute("cy"));
+    const yAufLinie =
+      links.y + ((px - links.x) / (rechts.x - links.x)) * (rechts.y - links.y);
+
+    // Größeres y heißt weiter unten: die Linie liegt unter dem Punkt.
+    // 10 Prozentpunkte sind bei dieser Skala rund 70 Pixel; 20 Pixel
+    // Abstand zu fordern ist also reichlich konservativ — und null wäre
+    // genau der alte Fehler.
+    expect(
+      yAufLinie - py,
+      "der Ausreißer muss über der Geraden liegen",
+    ).toBeGreaterThan(20);
+  });
+
+  test("ohne Thermostate steht ein Satz statt eines Bildes", async ({
+    page,
+  }) => {
+    // Teiler 0: die Umrechnung gibt es dann nicht, und eine erfundene
+    // Zahl wäre schlimmer als keine.
+    await mockHaus(page);
+    await page.route(/.*\/api\/v1\/analyse\/wetter-energie(\?.*)?$/, (r: Route) =>
+      json(r, {
+        ...WETTER_ENERGIE,
+        heizbedarf: { ...HEIZBEDARF_WENIGER, thermostate: 0 },
+      }),
+    );
+    await page.goto("/analyse");
+    await page.getByTestId("analyse-reiter-wetter").click();
+
+    await expect(page.getByTestId("analyse-signatur-fehlt")).toContainText(
+      "Kein Thermostat meldet",
+    );
+    await expect(page.getByTestId("analyse-signatur-chart")).toHaveCount(0);
+  });
+});

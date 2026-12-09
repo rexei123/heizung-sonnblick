@@ -5,12 +5,13 @@ vorhandenen Spalten des continuous aggregate `tageswerte_geraet`
 (Migration 0045) und aus `sensor_reading`.
 
 **Handbuch: nachgezogen** — `frontend/content/handbuch/seite-analyse.md`,
-`stand: 2026-12-08`. Geändert: der Abschnitt „Der Heizbedarf ist kein
+`stand: 2026-12-09`. Geändert: der Abschnitt „Der Heizbedarf ist kein
 Verbrauch" (jetzt Prozent, Veränderung, Volllaststunden, und ein eigener
 Abschnitt über die alte Zahl), der Vergleichsabschnitt, die Tipps-Kachel
 und ein neuer Abschnitt „Wenn ein Unterreiter nichts zeigt".
 
-**Stand:** PR offen, nichts gemergt.
+**Stand:** PR offen, nichts gemergt. Mit dem Nachtrag vom 09.12.2026
+(Punkte 6 und 7 des Sammelauftrags) am Ende dieses Eintrags.
 
 ## Die drei Befunde
 
@@ -250,6 +251,104 @@ schiebt leere Absätze in die Liste, bis der Speicher voll ist.
 Ich habe meine Überschrift auf `###` geändert; der Parser-Fehler selbst
 gehört nicht in diesen PR und ist als eigene Aufgabe vorgemerkt.
 
+## Nachtrag 09.12.2026 — zwei Entscheidungen zurückgenommen, ein Fehler gefunden
+
+Der Betreiber hat am 09.12.2026 zwei Festlegungen dieses PRs gedreht und
+die Umstellung der Signatur-Achse verlangt. Beides steht hier, weil es
+denselben PR betrifft.
+
+### 6. Die Tipps-Kachel ist für einen Mitarbeiter wieder ganz weg
+
+Am 08.12. hatte der Brief ausdrücklich einen Hinweis verlangt („ohne
+Recht → Hinweis ‚Nur für Administratoren'"), weil eine fehlende Kachel
+von einer kaputten nicht zu unterscheiden ist. Am 09.12. hat der
+Betreiber das wieder gestrichen: **die Entscheidung vom 05.12. steht.**
+
+Der Grund ist nicht technisch. Ein Mitarbeiter soll nicht lesen, dass es
+auf seinem Dashboard etwas gibt, das ihm nicht gehört — das ist für ihn
+keine Information, sondern eine Tür ohne Griff. Der Zweck des Hinweises
+bleibt erfüllt, nur an der richtigen Stelle: **unterscheidbar sein muss
+ein Ausfall**, und das ist er für die Person, die die Kachel überhaupt
+sieht (Fehlerzweig mit „Wiederholen", unverändert aus diesem PR).
+
+- `tipps-kachel.tsx`: `if (!darf) return null;`
+- `analyse-zustand.tsx`: `AnalyseKeinRecht` ist **entfernt** — es hatte
+  keinen zweiten Nutzer, und ein Bauteil ohne Nutzer ist eine Einladung,
+  den Hinweis an anderer Stelle wieder einzubauen.
+- Der Test heißt wieder „der Mitarbeiter sieht die Kachel nicht" und
+  prüft zusätzlich, dass der Satz „nur Administratoren" **nicht**
+  erscheint. Ohne diese Zeile bliebe er grün, wenn jemand den Hinweis
+  zurückbaut. Die Disziplin aus dem 08.12.-Lauf bleibt: erst
+  `networkidle`, dann die Abwesenheit behaupten, und der Zähler belegt,
+  dass die Anfrage gar nicht hinausgeht.
+
+### 7. Die Energiesignatur-Achse zeigt Prozent
+
+Hier stand die Begründung, die Achse behalte die interne Größe, weil die
+Ausgleichsgerade auf sie gelegt sei — eine Achse in Prozent mit einer
+Geraden in Ventilstunden wären zwei Einheiten in einem Bild. Der
+Betreiber hat die Umstellung verlangt, und sie ist **gefahrlos**, weil
+der Teiler fest ist:
+
+```
+Ø Ventilöffnung % = Tageswert / (Thermostate × 24 h)
+```
+
+Ein **fester** Teiler ist eine lineare Abbildung: Punkte und Gerade
+verschieben sich gleich, die Regression bleibt dieselbe, nur die Einheit
+wechselt. (Ein Teiler je Tag — etwa die tatsächliche Zahl der Messwerte,
+wie in der Kachel — wäre eine andere Regression; dann läge die Gerade
+des Backends nicht mehr auf den Punkten.) Die Steigung steht jetzt als
+**Prozentpunkte je Kelvintag** da, durch denselben Teiler geteilt.
+
+Damit kommt „Ventilstunden-%" in der **Oberfläche nicht mehr vor** —
+in der Antwort und in der CSV unverändert.
+
+### Der Fehler, der dabei aufgefallen ist: die Gerade war nie die Gerade
+
+Beim Schreiben der Zusicherung für die Achse hat die Geometrie nicht
+gepasst. Befund, mit Beleg aus dem DOM:
+
+```
+<path name="erwartet" ... d="M632.75,22L898.167,45.8">
+<path name="Tag" ... cx="632.75" cy="22">
+<path name="Tag" ... cx="898.1666666666666" cy="45.79999999999999">
+```
+
+Die gestrichelte Linie lief **genau durch die Messpunkte**. Ursache:
+sie stand als zweites `<Scatter dataKey="erwartet">` da, und in recharts
+bestimmt die **Achse** die Koordinaten eines `Scatter` — `dataKey` ist
+dort die Punktgröße. Die erwarteten Werte waren also nie auf dem Bild;
+gezeigt wurde die Verbindung der Punkte, beschriftet als „erwartet".
+
+Das ist **nicht** durch diesen PR entstanden: der Unterreiter stammt vom
+05.12.2026, und auf `develop` steht derselbe Aufbau mit den Schlüsseln
+`index`/`erwartet`. Bei zwei Tagen sieht die Verbindung wie eine Gerade
+aus, bei einundzwanzig wie ein Zickzack — und in beiden Fällen stand sie
+an der falschen Stelle. Nach §0 S1 und weil Punkt 7 ausdrücklich „Gerade
+entsprechend" verlangt, ist es hier mitgefixt:
+
+`ComposedChart` statt `ScatterChart`, und die Gerade als eigene `<Line>`
+mit **zwei** Punkten — den `erwartet`-Werten des kältesten und des
+mildesten Tages. Zwei genügen, weil die Regression eine Gerade ist, und
+sie sind nicht nachgerechnet, sondern vom Backend (§5.53). Der Schlüssel
+der Reihe ist `ventil`, derselbe, den die Y-Achse führt; damit geht die
+Achse über **beide** Reihen, und eine vergessene Umrechnung sprengt die
+Skala sichtbar.
+
+### Proben zu 6 und 7
+
+| Probe | Erwartung | Ergebnis |
+| --- | --- | --- |
+| Gerade wieder als Verbindung der Punkte (`data={punkte}`) | rot | **rot** — „der Ausreißer muss über der Geraden liegen", Received: `0` |
+| Gerade ohne Umrechnung (`ventil: erster.erwartet`) | rot | **rot** — „Teilung „15000 %" ist keine Ventilöffnung", Received: `15000` |
+| Hinweis „nur Administratoren" wieder eingebaut | rot | durch `toHaveCount(0)` auf den Satz abgedeckt |
+
+Ein Hinweis zur Zusicherung über die Achsenteilungen: sie fängt die
+Gerade nur, **weil** beide Reihen denselben Schlüssel benutzen. Mit dem
+alten `ScatterChart` hing die Achse allein an den Punkten, und derselbe
+Test wäre grün geblieben — gemessen, nicht geschlossen.
+
 ## Tore
 
 | Tor | Ergebnis |
@@ -259,7 +358,8 @@ gehört nicht in diesen PR und ist als eigene Aufgabe vorgemerkt.
 | `mypy` (geänderte Dateien) | Success: no issues found |
 | `tsc --noEmit` | 0 Fehler |
 | `eslint src tests` | 0 Fehler |
-| Playwright, vollständig | **469 passed** (458 vorher + 11 neu) |
+| Playwright, vollständig (08.12.) | **469 passed** (458 vorher + 11 neu) |
+| Playwright, Analyse-Dateien (09.12.) | **33 passed** (3 Dateien, 4 Tests neu) |
 | Mutationsprobe Rahmen | rot (224 statt 200) |
 | Mutationsprobe Rollenvergleich | rot (4 Tests, beide Richtungen) |
 | `pytest --collect-only` | 2750 Tests gesammelt, keine Sammelfehler |

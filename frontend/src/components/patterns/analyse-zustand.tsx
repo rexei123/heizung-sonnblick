@@ -1,19 +1,18 @@
 "use client";
 
 /**
- * Die drei Zwischenzustände der Analyse-Unterreiter (08.12.2026).
+ * Die Zwischenzustände der Analyse-Unterreiter (08.12.2026).
  *
  * Anlass ist ein Befund des Betreibers: ein Unterreiter zeigte dauerhaft
  * ein graues Rechteck. Was dabei half, war nichts — das Skelett sagt
- * nicht, ob gerade geladen wird, ob das Recht fehlt oder ob die Abfrage
- * gescheitert ist, und es bot keinen Weg zurück.
+ * nicht, ob gerade geladen wird oder ob die Abfrage gescheitert ist, und
+ * es bot keinen Weg zurück.
  *
- * **Drei Zustände, drei Antworten, eine Stelle:**
+ * **Zwei Zustände, zwei Antworten, eine Stelle:**
  *
  * | Zustand | Was erscheint |
  * | --- | --- |
  * | lädt | das Skelett, mit `aria-busy` — und nie als Dauerzustand |
- * | kein Recht | der Satz „Nur für Administratoren" |
  * | Fehler | die Meldung **mit** Knopf „Wiederholen" |
  *
  * **Warum drei kleine Bauteile und nicht ein Wrapper um die Daten.** Ein
@@ -74,20 +73,11 @@ export function AnalyseFehler({
   );
 }
 
-/**
- * Das Recht fehlt.
- *
- * Steht als Satz da und nicht als leere Fläche: eine Kachel, die ohne
- * Begründung verschwindet, ist von einer kaputten nicht zu unterscheiden
- * — und genau das war der Befund („Tipps-Kachel fehlt").
+/*
+ * Hier stand ein drittes Bauteil `AnalyseKeinRecht` („… sehen nur
+ * Administratoren"), gebaut am 08.12.2026 und am 09.12.2026 wieder
+ * entfernt: sein einziger Nutzer war die Tipps-Kachel, und die ist für
+ * einen Mitarbeiter wieder ganz unsichtbar (Entscheidung vom 05.12.,
+ * bestätigt am 09.12. — `tipps-kachel.tsx`). Ein Bauteil ohne Nutzer
+ * wäre eine Einladung, den Hinweis an anderer Stelle wieder einzubauen.
  */
-export function AnalyseKeinRecht({ gegenstand }: { gegenstand: string }) {
-  return (
-    <p
-      className="text-text-secondary mt-4 text-sm"
-      data-testid="analyse-kein-recht"
-    >
-      {gegenstand} sehen nur Administratoren.
-    </p>
-  );
-}

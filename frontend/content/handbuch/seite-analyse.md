@@ -3,7 +3,7 @@ titel: Analyse
 kategorie: Die Seiten
 stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, Einstellung öffnen, sammelt Daten
 rollen: alle
-stand: 2026-12-08
+stand: 2026-12-09
 route: /analyse
 ---
 
@@ -107,9 +107,13 @@ Prozentspalte. Die Umrechnung ist eine Division durch die gemessenen
 Thermostatstunden — 464 177 geteilt durch rund 17 472 Stunden sind
 knapp 27 Prozent. Auch sie hieß nie kWh.
 
-Auf der **Achse der Energiesignatur** steht sie ebenfalls weiter: die
-Ausgleichsgerade ist auf diese Größe gelegt, und eine Achse in Prozent
-mit einer Geraden in Ventilstunden wären zwei Einheiten in einem Bild.
+Auf der **Achse der Energiesignatur** stand sie bis zum 09.12.2026
+ebenfalls weiter, mit der Begründung, die Ausgleichsgerade sei auf diese
+Größe gelegt. Auch dort steht jetzt die mittlere Ventilöffnung in
+Prozent: der Teiler ist für alle Tage **derselbe** (Zahl der Thermostate
+mal 24 Stunden), und damit werden Punkte und Gerade gleich verschoben —
+die Gerade bleibt die Gerade, nur in lesbarer Einheit. In der Oberfläche
+kommt „Ventilstunden-%" damit **nicht mehr vor**.
 
 ## Unterreiter „Wetter und Energie"
 
@@ -129,8 +133,9 @@ Tagen null.
 > ergibt andere Zahlen. Wer Werte aus deutschen Quellen vergleicht, muss
 > das wissen.
 
-**Die Energiesignatur** legt eine Gerade durch die Tage: Heizbedarf über
-Heizgradtagen. Je kälter, je mehr — die Gerade sagt, wie viel mehr. Tage
+**Die Energiesignatur** legt eine Gerade durch die Tage: mittlere
+Ventilöffnung über Heizgradtagen. Je kälter, je mehr — die Gerade sagt,
+wie viel mehr, und zwar in Prozentpunkten je Kelvintag. Tage
 **über** der Linie sind die interessanten: dort wurde mehr geheizt, als
 das Wetter erklärt. Sie sind im Streubild farblich abgesetzt und unter
 dem Bild aufgezählt.
@@ -303,8 +308,9 @@ Beide Zahlen stehen in der Kachel und kommen aus der Einstellung.
 Die Tipps sind **nur für den Betreiber**. Ein Tipp schlägt vor, eine
 Einstellung des **Hauses** zu ändern; das ist eine Entscheidung des
 Betreibers, und ein Mitarbeiter würde dort einen Auftrag lesen, den er
-nicht geben kann. Er sieht an der Stelle den Satz, dass die Kachel
-Administratoren gehört — die Liste im Reiter Analyse sieht er weiterhin.
+nicht geben kann. Auf seinem Dashboard ist die Kachel deshalb **gar
+nicht vorhanden** — kein Rahmen, kein Hinweis auf etwas, das er nicht
+sehen darf. Die Liste im Reiter Analyse sieht er weiterhin, vollständig.
 
 Sie ist **keine Warnung**: nichts Rotes, kein Alarm. Gibt es nichts
 vorzuschlagen, steht das als Satz da; ist der Abruf gescheitert, steht
