@@ -247,6 +247,79 @@ Die Größenordnung lässt sich dagegen eingrenzen: die 31 Befunde
 der Schwelle `nach_abreise_stunden` an Stunden. Was davon auf diese
 Ursache entfällt, sagt Block 2.
 
+## Nachtrag — die Abfrage liegt als Datei bei
+
+`docs/sql/2026-12-09-anreise-abreise-befund.sql`. Dieselben drei Blöcke,
+dazu zwei, nach denen der Betreiber gefragt hat: die **wirksame
+Vorheizzeit** je Zimmer aus der Kette Zimmer → Raumtyp → Haus (Block 0),
+der **„warm ab"-Zeitpunkt je Anreise**, getrennt nach „Vorgast bis zum
+selben Tag" und „Zimmer davor frei" (Block 4), und für **Zimmer 104** die
+Trennung der drei möglichen Fortsetzungen jenseits der 24 Stunden
+(Block 5).
+
+Die erste Zeile setzt `default_transaction_read_only = on`. Ein
+Schreibbefehl in dieser Datei würde von Postgres **abgewiesen**, nicht
+ausgeführt — eine Sperre, keine Zusage.
+
+Nachgerechnet ist sie an einem künstlichen Fall in der Testbank: Vorgast
+bis 11:00, Folgegast ab 14:00, Übersteuerung von 09:00 über 24 Stunden.
+`frei_h_davor` 3,0 — `stunden_nach_der_abreise` 22,0 — `warm_seit_h` 12
+beim Vorgast gegen 5 beim davor freien Zimmer. Alle Zahlen wie
+vorhergesagt.
+
+## Nachtrag — warum Regel 7 einen Median von zwölf Stunden meldet
+
+Die Frage des Betreibers: echte lange Vorheizzeit oder Fehlalarm? Es ist
+ein Fehlalarm, und zwar aus zwei Gründen, die beide im Code stehen.
+
+**Erstens: zwölf ist die Decke, nicht die Messung.**
+`zu_frueh_vorgeheizt.SUCHFENSTER` ist `timedelta(hours=12)`; die Kette
+kann nicht länger werden als das Fenster, in dem sie gesucht wird. Ein
+Median von genau 12 heißt deshalb „bei der Hälfte der Anreisen lief die
+Kette bis an den Rand" — also **mindestens** 12, mit unbekanntem Rest.
+Eine Zahl, die am Anschlag steht, ist keine Zahl.
+
+**Zweitens: eine Vorheizzeit von zwölf Stunden ist nicht einstellbar.**
+`RuleConfigGlobalUpdate.preheat_minutes_before_checkin` ist auf
+`ge=0, le=240` begrenzt (`schemas/rule_config.py:71`), die Vorgabe im
+Seed ist 90 Minuten. Das Maximum ist damit vier Stunden. Was die Regel
+meldet, **kann** also keine eingestellte Vorheizzeit sein.
+
+**Was die Kette wirklich zählt.** `_vorlauf_h` bricht ab, wenn
+`soll_verfehlt(s)` nicht `False` ist — und `soll_verfehlt` vergleicht das
+Ist gegen `stunde.soll_c`, also gegen `avg(sensor_reading.setpoint)`:
+**den Sollwert, der in dieser Stunde am Gerät stand** (`helfer.py`,
+`datenlage._STUNDEN_SQL`). Nicht gegen den Sollwert, auf den für die
+Anreise geheizt werden soll. Daraus folgen zwei Fehlalarm-Wege:
+
+* **Der Vorgast.** Solange er im Zimmer war, stand der Sollwert auf dem
+  Belegt-Wert und war erreicht. Die Kette läuft also durch seinen
+  Aufenthalt hindurch — bei Abreise 11:00 und Anreise 14:00 bis an den
+  Rand des Fensters. Genau das vermutet der Betreiber, und es ist der
+  häufigere Weg.
+* **Das korrekt abgesenkte Zimmer.** Steht der Sollwert auf 18 und das
+  Zimmer auf 18, ist `abstand_k` null — „Soll erreicht". Die Kette zählt
+  damit auch Stunden, in denen **nichts** vorgeheizt wurde, sondern
+  richtig abgesenkt war. Das ist der schwerere Befund: die Regel misst
+  „das Zimmer folgte seinem Sollwert", nicht „das Zimmer war schon
+  warm".
+
+**Der Vorschlag ist deshalb größer als der aus dem Auftrag.** Nur
+Anreisen zu zählen, deren Zimmer vorher ≥ X Stunden frei war, nimmt den
+ersten Weg weg — den zweiten nicht. Dazu gehört, dass die Kette gegen
+den **Anreise-Sollwert** vergleicht (`t_occupied` aus derselben Kette,
+die `layer_temporal_override` liest) statt gegen den jeweils aktuellen,
+und dass ein Vorlauf am Rand des Suchfensters als „mindestens 12"
+ausgewiesen oder unterdrückt wird, statt als Zahl zu gelten (§5.79: ein
+Melder, dem niemand glaubt, überwacht nichts).
+
+**Nicht in diesem PR**, und auch nicht nebenbei: das ist eine Änderung an
+einer Regel, die heute einen Vorschlag an den Betreiber erzeugt
+(„Vorheizzeit kürzen"), und der Vorschlag wäre nach der Korrektur ein
+anderer. Pflicht-Stop 1. Bis dahin ist der eine gemeldete Fall von
+`zu_frueh_vorgeheizt` **als unbelegt zu lesen** — Block 4 der Abfrage
+sagt, welcher der beiden Wege es war.
+
 ## Was offen bleibt
 
 * Die Abfrage selbst — sie braucht einen Zugang zum Server und damit
