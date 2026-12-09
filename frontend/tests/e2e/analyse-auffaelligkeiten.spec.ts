@@ -15,9 +15,14 @@ import { test, expect, type Page, type Route } from "./fixtures";
  *    hat, und holt danach neu. Eine von Hand gepflegte Liste wäre eine
  *    zweite Wahrheit neben der Antwort.
  * 4. Ein Fall **ohne Wertepaar** zeigt keines — eine Zahl wäre erfunden.
- * 5. Die Kachel ist **admin-only** und verschwindet beim Mitarbeiter
- *    ganz, statt leer dazustehen. Beide Rollen ausdrücklich, nicht über
- *    den Standard der Hülle (`fixtures.ts`).
+ * 5. Die Kachel ist **admin-only**: beim Mitarbeiter ist sie **gar nicht
+ *    da** — kein Rahmen, keine Überschrift, kein Hinweis —, und die
+ *    Anfrage geht nicht hinaus. Am 08.12.2026 stand hier kurz ein
+ *    Hinweis „Tipps sehen nur Administratoren"; der Betreiber hat ihn am
+ *    09.12.2026 gestrichen, die Entscheidung vom 05.12. steht. Geprüft
+ *    wird deshalb auch, dass dieser Satz **nicht** erscheint — sonst
+ *    bliebe der Test grün, wenn ihn jemand wieder einbaut. Beide Rollen
+ *    ausdrücklich, nicht über den Standard der Hülle (`fixtures.ts`).
  * 6. **„Einstellung öffnen" führt auf die Seite, die die Antwort nennt** —
  *    geprüft am `href`, nicht am Text. Ein Knopf mit richtiger
  *    Beschriftung und falschem Ziel sieht gut aus und ist der Fehler.
@@ -555,13 +560,16 @@ test.describe("Tipps-Kachel", () => {
     );
     await page.goto("/");
 
-    // Die Seite steht, die Kachel fehlt ganz — nicht leer, nicht rot.
+    // Die Seite steht — die Kachel fehlt, nicht das Dashboard.
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     // **Erst warten, dann die Abwesenheit behaupten.** `networkidle` ist
     // hier richtig und nicht bequem: geprüft wird, dass etwas **nicht**
     // passiert, und das ist erst entschieden, wenn die Seite still ist.
     await page.waitForLoadState("networkidle");
+    // Gar nichts: kein Rahmen, keine Überschrift, kein Hinweis, keine Zeile.
     await expect(page.getByTestId("tipps-kachel")).toHaveCount(0);
+    await expect(page.getByTestId("tipps-kachel-zeile")).toHaveCount(0);
+    await expect(page.getByText("nur Administratoren")).toHaveCount(0);
     // Das Gate wirkt vor dem Abruf: die Anfrage geht nicht hinaus.
     expect(zaehler.abrufe).toBe(0);
   });

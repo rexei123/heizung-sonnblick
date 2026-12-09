@@ -44,6 +44,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
+import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
 import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
 import { Button } from "@/components/ui/button";
 import {
@@ -96,7 +97,7 @@ export function AnalyseAuffaelligkeiten() {
   const [meldung, setMeldung] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "auffaelligkeiten", mitWeggeklickten],
     queryFn: () => fetchAuffaelligkeiten(mitWeggeklickten),
   });
@@ -164,14 +165,12 @@ export function AnalyseAuffaelligkeiten() {
       ) : null}
 
       {isLoading ? (
-        <div
-          className="bg-surface-alt mt-4 h-64 animate-pulse rounded"
-          aria-busy="true"
-        />
+        <AnalyseSkelett hoehe="h-64" />
       ) : isError || data === undefined ? (
-        <p role="alert" className="text-error mt-4 text-sm">
-          Die Auffälligkeiten sind nicht abrufbar.
-        </p>
+        <AnalyseFehler
+          gegenstand="Die Auffälligkeiten"
+          onWiederholen={() => void refetch()}
+        />
       ) : (
         <>
           <Kopfzeilen daten={data} />

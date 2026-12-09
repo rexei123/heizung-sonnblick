@@ -42,8 +42,19 @@ export const haustagSchema = z.object({
   zimmer_gesamt: z.number(),
   zimmer_belegt: z.number(),
   belegungsquote_pct: z.number().nullable(),
-  /** In `index_einheit` der Antwort — **nie** kWh. */
+  /**
+   * In `index_einheit` der Antwort — **nie** kWh. Steht seit dem
+   * 08.12.2026 **nicht mehr in der Oberfläche**, nur noch in der CSV:
+   * eine Summe über Geräte und Zeit hat keinen Bezug (der Betreiber sah
+   * 464177). Das Feld bleibt im Spiegel, weil die Antwort es führt.
+   */
   heizbedarf_index: dezimal,
+  /**
+   * Mittlere Ventilöffnung in Prozent, zweistufig wie `innen_mittel_c`
+   * (erst je Thermostat, dann je Zimmer, dann über die Zimmer) — **die
+   * Zahl, die in der Oberfläche steht**.
+   */
+  ventil_mittel_pct: dezimal,
   komfortquote_pct: z.number().nullable(),
   absenkstunden_h: dezimal,
   /** `null` heißt „der Zähler sagt dazu nichts", nicht „null kWh". */
@@ -55,11 +66,61 @@ export const haustagSchema = z.object({
   messwerte: z.number(),
 });
 
+/**
+ * Die Hauptzahl eines Unterreiters und ihr Vergleich (08.12.2026).
+ *
+ * Spiegel zu `HeizbedarfRead`. **Alles Abgeleitete kommt von dort**:
+ * Veränderung, Volllaststunden und die Zähler. Die Oberfläche rechnet
+ * hier nichts nach — zwei Rechnungen derselben Zahl sind zwei Wahrheiten
+ * (§5.53), und eine davon rundet anders.
+ *
+ * Was die Oberfläche **selbst** entscheidet, ist die Darstellung: Pfeil,
+ * Farbe und Wortwahl. Weniger ist grün, mehr ist **grau** und nie rot —
+ * weniger Ventilöffnung ist nicht immer besser (bei Funkausfall ist sie
+ * auch kleiner), und die Zahl ist eine Beobachtung, kein Urteil.
+ */
+export const heizbedarfSchema = z.object({
+  von: z.string(),
+  bis: z.string(),
+  /** Die Hauptzahl. `null` heißt „kein Zimmer mit Ventildaten". */
+  ventil_mittel_pct: dezimal,
+  /**
+   * Derselbe Wert im Vorzeitraum gleicher Länge. `null` heißt „dafür
+   * liegen keine Daten vor" — nicht „keine Veränderung".
+   */
+  ventil_mittel_pct_vorher: dezimal,
+  von_vorher: z.string(),
+  bis_vorher: z.string(),
+  /** Relative Veränderung in Prozent. `null`, wenn ein Wert fehlt. */
+  veraenderung_pct: dezimal,
+  /** Dieselbe Veränderung in Prozentpunkten. */
+  veraenderung_pct_punkte: dezimal,
+  /**
+   * `ventil_mittel_pct / 100 * 24` — die Tooltip-Zahl „≈ X h Volllast je
+   * Zimmer und Tag". Ein **Vergleichswert**, kein Verbrauch.
+   */
+  volllast_h_je_zimmer_tag: dezimal,
+  /** Die Rohzahl in `index_einheit`. Nur für die CSV, nie als Kachel. */
+  ventilstunden_pct: dezimal,
+  zimmer_mit_daten: z.number(),
+  thermostate: z.number(),
+  ventil_messwerte: z.number(),
+  gemessene_thermostatstunden: dezimal,
+  /**
+   * `false` → die Energiesignatur sammelt noch Daten, und die Kachel
+   * zeigt den Zusatz „normal / hoch für diese Kälte" **nicht**. Der
+   * Zusatz ist vorbereitet und bleibt ausgeblendet, solange hier `false`
+   * steht (Spezifikation vom 08.12.2026).
+   */
+  einordnung_moeglich: z.boolean(),
+});
+
 export const hausanalyseSchema = z.object({
   bereich: z.enum(ANALYSE_BEREICHE),
   von: z.string(),
   bis: z.string(),
   index_einheit: z.string(),
+  heizbedarf: heizbedarfSchema,
   tage: z.array(haustagSchema),
 });
 
@@ -130,6 +191,7 @@ export const wetterEnergieSchema = z.object({
   von: z.string(),
   bis: z.string(),
   index_einheit: z.string(),
+  heizbedarf: heizbedarfSchema,
   /** Sichtbare Quellenangabe — Lizenzpflicht (CC BY 4.0). */
   quelle: z.string(),
   stand: wetterstandSchema,
@@ -138,6 +200,7 @@ export const wetterEnergieSchema = z.object({
 });
 
 export type Hausanalyse = z.infer<typeof hausanalyseSchema>;
+export type Heizbedarf = z.infer<typeof heizbedarfSchema>;
 export type Haustag = z.infer<typeof haustagSchema>;
 export type WetterEnergie = z.infer<typeof wetterEnergieSchema>;
 export type Wettertag = z.infer<typeof wettertagSchema>;
@@ -196,8 +259,16 @@ export const vergleichsgruppeSchema = z.object({
   zimmer: z.number(),
   zimmer_mit_daten: z.number(),
   innen_mittel_c: dezimal,
-  /** Ventilstunden-Prozent **je Zimmer**, nie als Summe. */
+  /**
+   * Ventilstunden-Prozent **je Zimmer**, nie als Summe. Bleibt in der
+   * Antwort; die Oberfläche zeigt seit dem 08.12.2026
+   * `ventil_mittel_pct`.
+   */
   heizbedarf_index_je_zimmer: dezimal,
+  /** Mittlere Ventilöffnung der Gruppe in Prozent, zweistufig. */
+  ventil_mittel_pct: dezimal,
+  /** Nenner dazu. Kann kleiner sein als `zimmer_mit_daten`. */
+  zimmer_mit_ventil: z.number(),
   komfortquote_pct: z.number().nullable(),
   uebersteuerungen_hoch: z.number(),
   uebersteuerungen_runter: z.number(),

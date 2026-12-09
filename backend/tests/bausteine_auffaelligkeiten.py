@@ -332,6 +332,7 @@ def haustag(tag: date, *, index: str = "10.0", aussen: str = "2.0") -> hausanaly
         zimmer_belegt=5,
         belegungsquote_pct=50,
         heizbedarf_index=Decimal(index),
+        ventil_mittel_pct=None,
         komfortquote_pct=90,
         absenkstunden_h=Decimal("8.0"),
         panel_kwh=None,

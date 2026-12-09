@@ -21,6 +21,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -280,6 +281,87 @@ async def test_der_wetterstand_sagt_warum_die_signatur_fehlt(
 
 
 # ---------------------------------------------------------------------------
+# Hauptzahl (08.12.2026)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pfad", ["/api/v1/analyse/haus", "/api/v1/analyse/wetter-energie"])
+async def test_die_hauptzahl_steht_in_beiden_unterreitern(
+    http_client: httpx.AsyncClient, users: dict[str, str], pfad: str
+) -> None:
+    """Dieselbe Zahl in Haus und in „Wetter und Energie" — aus derselben Quelle.
+
+    Beide Unterreiter zeigen den Heizbedarf, und bis zum 08.12.2026 war
+    das zweimal dieselbe Rohsumme in zwei Kacheln. Jetzt kommt beides aus
+    ``_heizbedarf``; der Test haelt fest, dass der Block in **beiden**
+    Antworten liegt, damit nicht einer von beiden spaeter eigene Zahlen
+    rechnet.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    resp = await http_client.get(f"{pfad}?range=7d")
+
+    assert resp.status_code == 200, resp.text
+    heiz = resp.json()["heizbedarf"]
+    assert set(heiz) >= {
+        "ventil_mittel_pct",
+        "ventil_mittel_pct_vorher",
+        "veraenderung_pct",
+        "volllast_h_je_zimmer_tag",
+        "ventilstunden_pct",
+        "einordnung_moeglich",
+    }
+
+
+async def test_der_vorzeitraum_liegt_davor_und_ist_gleich_lang(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Sieben Tage gegen die sieben Tage davor, lueckenlos aneinander.
+
+    Gleich lang, weil die Veraenderung sonst keine Aussage ist, und
+    unmittelbar davor, weil ein Loch dazwischen die Tage verschwinden
+    liesse, die den Unterschied erklaeren. ``bis_vorher`` ist der Tag
+    **vor** ``von``: die Grenze ist halboffen, kein Tag zaehlt doppelt.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    body = (await http_client.get("/api/v1/analyse/haus?range=7d")).json()
+
+    heiz = body["heizbedarf"]
+    von = date.fromisoformat(heiz["von"])
+    bis = date.fromisoformat(heiz["bis"])
+    von_v = date.fromisoformat(heiz["von_vorher"])
+    bis_v = date.fromisoformat(heiz["bis_vorher"])
+
+    assert (bis - von) == (bis_v - von_v), "gleich lang"
+    assert bis_v == von - timedelta(days=1), "unmittelbar davor, ohne Loch und ohne Ueberlappung"
+
+
+async def test_die_tooltip_zahl_folgt_aus_der_hauptzahl(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """``X h Volllast`` ist die Hauptzahl mal 24 — keine zweite Messung.
+
+    Die Oberflaeche darf diese Zahl nicht selbst rechnen (zwei Wahrheiten,
+    Paragraph 5.53), und sie darf auch nicht als Verbrauch gelesen werden:
+    sie ist ein Vergleichswert. Dass sie genau aus der Hauptzahl folgt,
+    steht deshalb hier und nicht nur im Text der Kachel.
+
+    Ohne Ventildaten ist beides ``None``. Das ist der Normalfall in einer
+    frisch migrierten Testdatenbank, und der Test sagt das statt es zu
+    verdecken.
+    """
+    await _login(http_client, users["admin"], users["password"])
+    heiz = (await http_client.get("/api/v1/analyse/haus?range=7d")).json()["heizbedarf"]
+
+    pct = heiz["ventil_mittel_pct"]
+    volllast = heiz["volllast_h_je_zimmer_tag"]
+    if pct is None:
+        assert volllast is None, "keine Hauptzahl, keine abgeleitete Zahl"
+        return
+    erwartet = (Decimal(str(pct)) / Decimal(100) * Decimal(24)).quantize(Decimal("0.1"))
+    assert Decimal(str(volllast)) == erwartet
+
+
+# ---------------------------------------------------------------------------
 # CSV
 # ---------------------------------------------------------------------------
 
@@ -337,6 +419,12 @@ async def test_alle_drei_gruppierungen_antworten(
     assert body["index_einheit"] == "Ventilstunden-%"
     for gruppe in body["gruppen"]:
         assert gruppe["bezeichnung"], "jede Gruppe hat eine lesbare Beschriftung"
+        # Die Hauptzahl je Gruppe (08.12.2026). Sie darf fehlen — eine
+        # Etage ohne belegte Messwerte hat keine —, aber das Feld steht
+        # in jeder Zeile, damit die Oberflaeche nicht auf die Rohzahl
+        # zurueckfaellt.
+        assert "ventil_mittel_pct" in gruppe
+        assert gruppe["zimmer_mit_ventil"] <= gruppe["zimmer_mit_daten"]
 
 
 async def test_eine_unbekannte_gruppierung_wird_abgewiesen(
