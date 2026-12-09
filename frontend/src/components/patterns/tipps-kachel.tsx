@@ -121,8 +121,8 @@ export function TippsKachel() {
   });
 
   /**
-   * Vier Gründe, die Kachel nicht zu füllen — und früher ein Bild für
-   * alle vier: keines (behoben am 08.12.2026).
+   * Fünf Gründe, die Kachel nicht zu füllen — und früher ein Bild für
+   * alle: keines (behoben am 08.12.2026).
    *
    * Hier stand `if (!darf || data === undefined || data.tipps.length === 0)
    * return null`. Für den Betreiber heißt das: die Kachel „fehlt", und
@@ -134,6 +134,7 @@ export function TippsKachel() {
    * | kein Recht | **nichts** — für einen Mitarbeiter gibt es die Kachel nicht |
    * | Fehler | Meldung **mit** „Wiederholen" |
    * | lädt | nichts (siehe unten) |
+   * | noch nicht gerechnet | der Satz, der **das** sagt (09.12.2026) |
    * | nichts vorzuschlagen | der Satz, der das sagt |
    *
    * Die erste Zeile ist die Ausnahme von der Regel „jeder Zustand hat
@@ -153,11 +154,37 @@ export function TippsKachel() {
   if (isError) {
     return (
       <KachelRahmen>
-        <AnalyseFehler gegenstand="Die Tipps" onWiederholen={() => void refetch()} />
+        <AnalyseFehler
+          gegenstand="Die Tipps"
+          onWiederholen={() => void refetch()}
+        />
       </KachelRahmen>
     );
   }
   if (data === undefined) return null;
+  /**
+   * Fünfter Grund seit dem 09.12.2026: **noch nicht gerechnet.**
+   *
+   * Die Tipps kommen aus demselben Schnappschuss wie der Unterreiter
+   * (`berechnet_am === null` heißt „der Hintergrund-Auftrag war noch
+   * nicht dran"). Ohne diesen Zweig stünde hier „Zurzeit kein Vorschlag"
+   * — eine Aussage über das Haus, wo es eine über den Rechenstand sein
+   * muss. Das ist derselbe Unterschied wie bei den wartenden Regeln
+   * (§5.79).
+   */
+  if (data.berechnet_am === null) {
+    return (
+      <KachelRahmen>
+        <p
+          className="text-text-secondary mt-4 text-sm"
+          data-testid="tipps-kachel-wird-berechnet"
+        >
+          Die Vorschläge werden gerade berechnet. Das läuft im Hintergrund;
+          spätestens in einer halben Stunde steht hier etwas.
+        </p>
+      </KachelRahmen>
+    );
+  }
   if (data.tipps.length === 0) {
     return (
       <KachelRahmen>

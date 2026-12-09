@@ -246,6 +246,41 @@ Jede Zeile sagt drei Dinge: **was gemessen wurde**, **wie groß es ist**
 und **was zu tun wäre** — mit Ziel und, wo die Regel einen Wert nennen
 kann, mit dem Paar „alt → neu".
 
+**Eine Karte je Regel, nicht je Zimmer** (seit 09.12.2026). Was viele
+Zimmer gleichzeitig betrifft, steht als **eine** Karte da, mit der Zahl
+im Titel: „Frei, aber Ventil offen: 23 Zimmer". Darunter klappt die
+Liste der Zimmer auf — nach Dringlichkeit geordnet, das deutlichste
+oben, jedes mit seiner eigenen Zahl und als Link auf die Zimmerseite.
+
+Vorher war jedes Zimmer eine eigene Karte mit demselben Satz. Am
+09.12.2026 waren das **93 Karten**, davon 84 aus neun Regeln; die Liste
+war damit so lang, dass das Einzelne darin nicht mehr auffiel. Es sind
+jetzt rund zwölf.
+
+**Weggeklickt wird die Karte**, nicht ein Zimmer darin: „die
+Abreise-Nachläufe habe ich gesehen" ist die Entscheidung, die jemand
+hier trifft. Sie kommt von selbst zurück, wenn die Zahl der Zimmer um
+die Hälfte wächst — das stand schon immer so im Handbuch und wirkt bei
+diesen Regeln erst jetzt, weil eine Einzelkarte immer bei einem Zimmer
+blieb.
+
+**Gerechnet wird im Hintergrund, etwa halbstündlich.** Über der Liste
+steht **„Stand: 14:37"** mit dem Abstand zu jetzt. Der Durchgang über
+alle zwanzig Regeln braucht rund zwanzig Sekunden — länger, als ein
+Browser auf eine Antwort wartet. Bis zum 09.12.2026 lief er beim
+Öffnen der Seite, und die Seite lud deshalb **nie fertig**. Jetzt liest
+sie einen fertigen Stand und ist sofort da.
+
+Steht statt der Liste **„Die Auffälligkeiten werden gerade
+berechnet"**, ist der erste Durchgang noch nicht fertig — nach einem
+Neustart des Systems etwa. Das ist kein Fehler und in höchstens einer
+halben Stunde vorbei; der Knopf daneben sieht erneut nach. Dasselbe
+sagt die Tipps-Kachel auf dem Dashboard in diesem Fall.
+
+**Wegklicken und Zurückholen wirken sofort**, auch wenn der Stand
+älter ist: die Entscheidung des Menschen wird bei jedem Aufruf frisch
+dazugelesen und wartet nicht auf den nächsten Durchgang.
+
 **Dieser Unterreiter hat keinen Zeitraum-Umschalter**, und das ist
 Absicht. Die Schwellen der Regeln sind auf das Fenster geschrieben, das
 in der Einstellung steht („an vier von sieben Tagen"); mit einem
@@ -259,6 +294,32 @@ Mindestanteil der Gruppe. Beides ist einstellbar, und die Seite liest es
 aus der Einstellung. Für ein **einzelnes Zimmer**, ein **einzelnes Gerät**
 und für das **ganze Haus** gilt die Schranke nicht — sonst würde genau
 der Einzelfall verschwinden, um den es geht.
+
+**Allgemeinbereiche kommen in den Gast-Regeln nicht vor** (seit
+09.12.2026). Rezeption, Flur und Speisesaal sind immer „frei" — sie
+haben keinen Gast. Vier Regeln sehen deshalb nur Gästezimmer: „frei und
+zu warm", „frei, aber Ventil offen", „heizt nach der Abreise weiter"
+und „zu früh vorgeheizt". Die Rezeption stand bis dahin als Befund in
+der Liste.
+
+**Zwei Thermostate in einem Zimmer laufen nicht gegeneinander, wenn
+sie verschiedene Ziele haben.** Die Regel vergleicht seit dem
+09.12.2026 nur Geräte **derselben Heizzone** und nur Stunden, in denen
+sie denselben Sollwert gemeldet haben. Eine Suite mit Bad-Thermostat
+ist sonst ein Dauerbefund: das Bad steht höher, sein Ventil ist offen,
+das Zimmer ist warm und schließt — zwei Regelkreise, die beide richtig
+arbeiten.
+
+**„Die Etage war morgens kalt" braucht mehrere Morgen.** Ein einzelner
+kalter Morgen ist Wetter, kein Muster; die Regel meldet erst ab einer
+Mindestzahl von Morgen im Fenster (einstellbar, Vorgabe drei von
+sieben).
+
+**Wird in beide Richtungen gedreht, gibt es keinen Befund.** Wenn die
+Gäste eines Raumtyps in derselben Woche hoch **und** runter drehen,
+sagt das über den Sollwert nichts — ein Vorschlag daraus wäre geraten.
+Bis zum 09.12.2026 stand der Befund da, mit dem Zusatz „kein
+Vorschlag"; das war eine Zeile, die nichts zu tun gab.
 
 **„Sammelt Daten" ist nicht „alles in Ordnung".** Zwei Regeln brauchen
 eine Wetterreihe. Solange die zu kurz ist, stehen sie in einer eigenen
@@ -278,7 +339,9 @@ Jedes Wegklicken steht im Änderungsprotokoll, mit den Zahlen des
 Befunds. Nachvollziehbar ist damit nicht nur, **dass** jemand geklickt
 hat, sondern **was** er weggeklickt hat.
 
-**Betroffene Zimmer sind Links**, wo die Antwort eine Kennung dazu hat:
+**Betroffene Zimmer sind Links** — in der aufklappbaren Liste einer
+Sammelkarte wie in der Zeile „Betrifft:" einer Gruppen-Regel —, wo die
+Antwort eine Kennung dazu hat:
 die Anzeige bleibt die Zimmernummer („12a" bleibt „12a"), der Link führt
 auf die Zimmerseite. Fehlt die Kennung, steht die Nummer als Text —
 lieber kein Link als einer, der ins Leere führt. Bei der Haus-Regel zum

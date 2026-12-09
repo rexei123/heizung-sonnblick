@@ -311,30 +311,59 @@ def test_eine_drehung_ohne_tageszeit_zaehlt_in_keiner_regel() -> None:
     assert nachts_runter.pruefe(ohne_tageszeit) == []
 
 
-def test_bei_beiden_richtungen_bleibt_der_befund_ohne_vorschlag() -> None:
-    """Halb hoch, halb runter: der Sollwert ist nicht falsch.
+def test_bei_beiden_richtungen_gibt_es_keinen_befund() -> None:
+    """Halb hoch, halb runter: **kein** Befund (09.12.2026).
 
-    Der **Befund** bleibt sichtbar — gedreht wurde ja —, aber eine
-    Empfehlung waere eine Zahl, die aussieht wie ein Befund
-    (``_drehungen._vorschlag``, Paragraph 5.77).
+    Bis dahin blieb der Befund sichtbar und nur der Vorschlag entfiel
+    („Kein Vorschlag: es wird in beide Richtungen gedreht"). Auf dem
+    Produktivstand waren das zwei von vier Drehungs-Karten, und beide
+    sagten dem Betreiber: hier ist etwas, aber es ist nichts zu tun. Das
+    ist keine Auffaelligkeit, sondern die Beschreibung verschiedener
+    Gaeste — die Karte liess sich nur wegklicken
+    (``_drehungen.befunde``, Entscheidung des Betreibers).
     """
     zimmerliste = [zimmer(i, raumtyp="Suite", raumtyp_id=2) for i in (1, 2)]
     stunden = _belegte_stunde(1) + _belegte_stunde(2)
+    lage_beide = lage(
+        zimmer=zimmerliste,
+        stunden=stunden,
+        drehungen=[
+            drehung(1, wann(1, 16), neu="23.0", damals="22.0"),
+            drehung(2, wann(2, 17), neu="21.0", damals="22.0"),
+        ],
+    )
+
+    assert tags_hoch.pruefe(lage_beide) == []
+    # Und die Gegenrichtung sagt dasselbe: 50 zu 50 ist in **beiden**
+    # Lesarten keine Mehrheit, und zwar in derselben Rechnung.
+    assert tags_runter.pruefe(lage_beide) == []
+
+
+def test_eine_deutliche_mehrheit_bleibt_ein_befund() -> None:
+    """Drei von vier in eine Richtung: 75 Prozent, also ueber der Grenze.
+
+    Die Gegenprobe zum Test darueber — ohne sie wuerde eine Schwelle von
+    100 Prozent genauso gruen aussehen (``auffaellig_richtung_dominanz_pct``,
+    Vorgabe 70).
+    """
+    zimmerliste = [zimmer(i, raumtyp="Suite", raumtyp_id=2) for i in (1, 2, 3, 4)]
+    stunden = sum((_belegte_stunde(i) for i in (1, 2, 3, 4)), [])
     ergebnis = tags_hoch.pruefe(
         lage(
             zimmer=zimmerliste,
             stunden=stunden,
             drehungen=[
                 drehung(1, wann(1, 16), neu="23.0", damals="22.0"),
-                drehung(2, wann(2, 17), neu="21.0", damals="22.0"),
+                drehung(2, wann(1, 16), neu="23.0", damals="22.0"),
+                drehung(3, wann(2, 17), neu="23.0", damals="22.0"),
+                drehung(4, wann(2, 17), neu="21.0", damals="22.0"),
             ],
         )
     )
 
     assert len(ergebnis) == 1
-    assert ergebnis[0].zahlen["dominanz_pct"] == "50"
-    assert ergebnis[0].vorschlag.alt is None
-    assert "beide Richtungen" in ergebnis[0].vorschlag.text
+    assert ergebnis[0].zahlen["dominanz_pct"] == "75"
+    assert ergebnis[0].vorschlag.alt == Decimal("22.0")
 
 
 def test_ein_leeres_zimmer_ist_kein_nenner() -> None:
@@ -708,6 +737,43 @@ def test_regel9_das_ventil_stand_nach_dem_checkout_offen() -> None:
     assert ergebnis[0].zahlen["hoechste_oeffnung_pct"] == str(offen)
 
 
+def test_regel9_und_10_sehen_keinen_allgemeinbereich() -> None:
+    """Die Rezeption hat keinen Gast — „frei" ist dort der Normalzustand.
+
+    Zwei Regeln in einem Test, weil es dieselbe Zeile ist
+    (``helfer.gaestezimmer``) und derselbe Befund des Betreibers vom
+    09.12.2026: „frei_zu_warm enthaelt ‚Rezeption' (Allgemeinbereich)".
+    Die Gegenprobe steckt im Aufbau: dasselbe Zimmer **mit**
+    ``buchbar=True`` loest aus — das zeigen die Tests darueber.
+    """
+    settings = get_settings()
+    rezeption = zimmer(
+        1, nummer="Rezeption", raumtyp="Allgemein", raumtyp_id=9, buchbar=False, soll_frei="18.0"
+    )
+
+    # Regel 9: Ventil offen lange nach einer (hier eingetragenen) Abreise.
+    abreise = wann(3, 11)
+    offen = int(settings.nach_abreise_ventil_pct) + 40
+    nach = abreise + timedelta(hours=float(settings.nach_abreise_stunden))
+    assert (
+        nach_abreise_warm.pruefe(
+            lage(
+                zimmer=[rezeption],
+                stunden=stundenreihe(1, nach, 3, ist="22.0", soll="18.0", ventil=offen),
+                aufenthalte=[aufenthalt(1, wann(1, 14), abreise, nummer=1)],
+            )
+        )
+        == []
+    )
+
+    # Regel 10: tagelang frei und deutlich ueber dem Frei-Wert.
+    ueber = Decimal("18.0") + settings.frei_zu_warm_delta_k + Decimal("1.0")
+    assert (
+        frei_zu_warm.pruefe(lage(zimmer=[rezeption], stunden=_freie_tage_stunden(1, str(ueber))))
+        == []
+    )
+
+
 def test_regel9_die_reinigungsstunden_zaehlen_nicht() -> None:
     """Innerhalb des Nachlaufs ist ein offenes Ventil kein Befund.
 
@@ -1011,24 +1077,47 @@ def test_regel14_nie_am_limit_ist_nicht_verfehlt() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_regel15_die_haelfte_der_etage_war_morgens_kalt() -> None:
+def _kalte_morgen(tage: tuple[int, ...]) -> list[Zimmerstunde]:
+    """Zwei Zimmer der 2. Etage, eines davon an diesen Tagen morgens kalt."""
+    morgen = get_settings().etage_morgens_bis_uhr - 1
+    stunden: list[Zimmerstunde] = []
+    for tag in tage:
+        stunden.append(stunde(1, wann(tag, morgen), ist="20.0", soll="22.0", belegt=6))
+        stunden.append(stunde(2, wann(tag, morgen), ist="22.0", soll="22.0", belegt=6))
+    return stunden
+
+
+def test_regel15_die_haelfte_der_etage_war_an_genug_morgen_kalt() -> None:
     settings = get_settings()
-    morgen = settings.etage_morgens_bis_uhr - 1
-    stunden = [
-        stunde(1, wann(2, morgen), ist="20.0", soll="22.0", belegt=6),
-        stunde(2, wann(2, morgen), ist="22.0", soll="22.0", belegt=6),
-    ]
+    tage = tuple(range(settings.etage_morgens_min_tage))
     ergebnis = etage_morgens_kalt.pruefe(
-        lage(zimmer=[zimmer(1, etage=2), zimmer(2, etage=2)], stunden=stunden)
+        lage(zimmer=[zimmer(1, etage=2), zimmer(2, etage=2)], stunden=_kalte_morgen(tage))
     )
 
     assert [b.schluessel for b in ergebnis] == ["etage_morgens_kalt:2"]
     assert ergebnis[0].anteil_pct == 50
     assert ergebnis[0].titel == "2. Etage morgens kalt"
+    assert ergebnis[0].zahlen["morgen_mit_befund"] == str(settings.etage_morgens_min_tage)
     # **Kein Knopf.** Vorlauf und Strang sind Hydraulik
     # und stehen in keiner Einstellung dieser Anlage.
     assert ergebnis[0].vorschlag.ziel_art is None
     assert ergebnis[0].vorschlag.ziel_id is None
+
+
+def test_regel15_ein_morgen_zu_wenig_ist_keine_kalte_etage() -> None:
+    """Ein Morgen unter der Grenze: kein Befund (09.12.2026).
+
+    Bis dahin genuegte **ein** betroffener Morgen. Gemeldet wurden damit
+    das Erdgeschoss und die zweite Etage mit je einem Morgen von acht —
+    das ist ein kalter Morgen und keine Etage, die morgens kalt ist
+    (``etage_morgens_min_tage``).
+    """
+    settings = get_settings()
+    tage = tuple(range(settings.etage_morgens_min_tage - 1))
+    ergebnis = etage_morgens_kalt.pruefe(
+        lage(zimmer=[zimmer(1, etage=2), zimmer(2, etage=2)], stunden=_kalte_morgen(tage))
+    )
+    assert ergebnis == []
 
 
 def test_regel15_ein_kaltes_zimmer_von_dreien_ist_kein_etagenbefund() -> None:
@@ -1145,6 +1234,104 @@ def test_regel17_einigkeit_ist_kein_gegenlauf() -> None:
         zeit = wann(2, 10 + i)
         geraete.append(geraetestunde(1, 1, zeit, ventil=50))
         geraete.append(geraetestunde(2, 1, zeit, ventil=55))
+    assert (
+        thermostate_gegeneinander.pruefe(
+            lage(zimmer=[zimmer(1, thermostate=2)], geraetestunden=geraete)
+        )
+        == []
+    )
+
+
+def test_regel17_zwei_zonen_im_zimmer_laufen_nicht_gegeneinander() -> None:
+    """Suite mit Bad: zwei Zonen, zwei Sollwerte, kein Gegenlauf (09.12.2026).
+
+    Bis dahin verglich die Regel alle Thermostate eines **Zimmers**.
+    Gemeldet wurden damit 215, 306 und 404 — alle drei Suiten mit
+    Bad-Thermostat. Das Bad steht hoeher, sein Ventil ist offen, das
+    Zimmer ist warm und schliesst: zwei richtig arbeitende Regelkreise
+    (``Geraetestunde.zone_id``).
+    """
+    settings = get_settings()
+    geraete: list[Geraetestunde] = []
+    for i in range(3):
+        zeit = wann(2, 10 + i)
+        # Zone 1: das Zimmer, Soll 22, Ventil zu (es ist warm).
+        geraete.append(
+            geraetestunde(1, 1, zeit, ventil=settings.gegenlauf_zu_pct, zone_id=1, soll="22.0")
+        )
+        # Zone 2: das Bad, Soll 24, Ventil offen.
+        geraete.append(
+            geraetestunde(2, 1, zeit, ventil=settings.gegenlauf_offen_pct, zone_id=2, soll="24.0")
+        )
+    zwei_zonen = lage(zimmer=[zimmer(1, thermostate=2)], geraetestunden=geraete)
+    assert thermostate_gegeneinander.pruefe(zwei_zonen) == []
+
+
+def test_regel17_verschiedene_sollwerte_in_einer_zone_zaehlen_nicht() -> None:
+    """Dieselbe Zone, aber die Geraete melden verschiedene Sollwerte.
+
+    Dann regeln sie nicht auf dasselbe Ziel, und „eines offen, eines zu"
+    ist die Folge der Sollwerte und kein Gegeneinander
+    (``gegenlauf_soll_toleranz_k``, Vorgabe 0,5).
+    """
+    settings = get_settings()
+    geraete: list[Geraetestunde] = []
+    for i in range(3):
+        zeit = wann(2, 10 + i)
+        geraete.append(
+            geraetestunde(1, 1, zeit, ventil=settings.gegenlauf_offen_pct, zone_id=1, soll="23.0")
+        )
+        geraete.append(
+            geraetestunde(2, 1, zeit, ventil=settings.gegenlauf_zu_pct, zone_id=1, soll="21.0")
+        )
+    assert (
+        thermostate_gegeneinander.pruefe(
+            lage(zimmer=[zimmer(1, thermostate=2)], geraetestunden=geraete)
+        )
+        == []
+    )
+
+
+def test_regel17_eine_halbe_stufe_unterschied_zaehlt_noch() -> None:
+    """Die Toleranz ist kein Freibrief, aber sie faengt das Stundenmittel.
+
+    Gegenprobe zum Test darueber: 0,4 K Unterschied sind dieselbe
+    Einstellung, verschieden gemittelt — ohne Toleranz faellt jede Stunde
+    aus, in der die Steuerung den Wert verstellt hat, und das sind die
+    interessanten.
+    """
+    settings = get_settings()
+    geraete: list[Geraetestunde] = []
+    for i in range(3):
+        zeit = wann(2, 10 + i)
+        geraete.append(
+            geraetestunde(1, 1, zeit, ventil=settings.gegenlauf_offen_pct, zone_id=1, soll="22.0")
+        )
+        geraete.append(
+            geraetestunde(2, 1, zeit, ventil=settings.gegenlauf_zu_pct, zone_id=1, soll="22.4")
+        )
+    ergebnis = thermostate_gegeneinander.pruefe(
+        lage(zimmer=[zimmer(1, thermostate=2)], geraetestunden=geraete)
+    )
+    assert [b.schluessel for b in ergebnis] == ["thermostate_gegeneinander:1"]
+
+
+def test_regel17_ein_geraet_ohne_sollwert_laesst_die_stunde_ausfallen() -> None:
+    """„Nicht gemeldet" ist nicht „derselbe Wert" (``_ein_sollwert``).
+
+    Ein Befund auf einer unbekannten Grundlage waere eine Behauptung
+    (Paragraph 5.68).
+    """
+    settings = get_settings()
+    geraete: list[Geraetestunde] = []
+    for i in range(3):
+        zeit = wann(2, 10 + i)
+        geraete.append(
+            geraetestunde(1, 1, zeit, ventil=settings.gegenlauf_offen_pct, zone_id=1, soll="22.0")
+        )
+        geraete.append(
+            geraetestunde(2, 1, zeit, ventil=settings.gegenlauf_zu_pct, zone_id=1, soll=None)
+        )
     assert (
         thermostate_gegeneinander.pruefe(
             lage(zimmer=[zimmer(1, thermostate=2)], geraetestunden=geraete)

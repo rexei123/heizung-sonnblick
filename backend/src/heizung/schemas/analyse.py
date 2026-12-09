@@ -329,6 +329,20 @@ class BetroffenRead(BaseModel):
     room_id: int | None
 
 
+class PostenRead(BaseModel):
+    """Ein Zimmer **innerhalb** einer gebuendelten Karte."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    #: Die Zimmernummer, wie sie an der Tuer steht.
+    text: str
+    #: Die Kennung fuer den Link, wo es ein Zimmer gibt.
+    room_id: int | None
+    #: Die Zahlen **dieses** Zimmers — dieselbe Abbildung wie ``zahlen``
+    #: der Karte, nur je Zimmer.
+    zahlen: dict[str, str]
+
+
 class AuffaelligkeitRead(BaseModel):
     """Eine Auffaelligkeit, wie der Unterreiter sie zeigt."""
 
@@ -357,6 +371,15 @@ class AuffaelligkeitRead(BaseModel):
     #: „Zahlen"; dass sie je Regel andere sind, ist der Grund fuer eine
     #: Abbildung und keine festen Felder.
     zahlen: dict[str, str]
+    #: Die Einzelfaelle einer **gebuendelten** Karte, nach Schwere
+    #: geordnet. Leer bei jeder anderen Karte.
+    #:
+    #: Die Oberflaeche zeigt sie als aufklappbare Liste. Sieben Regeln
+    #: melden einen Fall je Zimmer; am 09.12.2026 waren das auf dem
+    #: Produktivstand 84 von 93 Karten, und 84 Karten mit demselben Satz
+    #: sind keine Liste. ``schwere`` steht hier **nicht**: sie ordnet nur
+    #: und ist zwischen Regeln nicht vergleichbar.
+    posten: list[PostenRead]
     weggeklickt: bool
     weggeklickt_am: datetime | None
     #: Gesetzt, wenn der Fall weggeklickt war und wegen deutlicher
@@ -379,8 +402,15 @@ class WartendeRegelRead(BaseModel):
 
 
 class AuffaelligkeitenRead(BaseModel):
-    """Unterreiter „Auffaelligkeiten"."""
+    """Unterreiter „Auffaelligkeiten" — ein **Stand**."""
 
+    #: Wann der Hintergrund-Auftrag diesen Stand gerechnet hat. Die
+    #: Oberflaeche zeigt ihn als „Stand: 14:30".
+    #:
+    #: Pflichtfeld: ein Stand ohne Zeitpunkt waere eine Zahlenreihe, der
+    #: niemand ansehen kann, ob sie von heute ist. Dass es **keinen**
+    #: Stand geben kann, sagt ``AuffaelligkeitenAntwortRead.stand``.
+    berechnet_am: datetime
     von: date
     bis: date
     fenster_tage: int
@@ -397,6 +427,25 @@ class AuffaelligkeitenRead(BaseModel):
     wartend: list[WartendeRegelRead]
     #: Wie viele Faelle weggeklickt und damit ausgeblendet sind.
     weggeklickt_gesamt: int
+
+
+class AuffaelligkeitenAntwortRead(BaseModel):
+    """Die Antwort des Unterreiters: ein Stand — oder noch keiner.
+
+    **Ein Feld und nicht zwei.** ``stand`` ist ``None``, solange kein
+    Schnappschuss vorliegt: nach dem ersten Start, nach der Migration,
+    oder wenn eine gespeicherte Zeile zu einem anderen Programmstand
+    gehoert (``schnappschuss.aus_json``). Die Oberflaeche sagt dann „wird
+    berechnet".
+
+    **Und nicht eine leere Liste.** Eine Antwort mit null
+    Auffaelligkeiten hiesse „nichts gefunden", und das ist das Gegenteil
+    von „noch nicht gerechnet" (Paragraph 5.79: ein Melder, der nichts
+    gesehen hat, darf nicht gruen melden). Ein Fehler waere es auch
+    nicht — es ist ein Zustand, der sich von selbst erledigt.
+    """
+
+    stand: AuffaelligkeitenRead | None
 
 
 class WegklickenRequest(BaseModel):
@@ -440,3 +489,9 @@ class TippsRead(BaseModel):
     #: Wie viele Tage in Folge ein Fall bestehen muss, damit er hier
     #: erscheint. Steht in der Antwort, weil die Kachel es erklaert.
     min_tage_folge: int
+    #: Wann der Stand gerechnet wurde, aus dem diese Tipps kommen.
+    #: ``None`` heisst „es gibt noch keinen" — die Kachel sagt dann
+    #: „wird berechnet" und **nicht** „keine Tipps". Eine leere Kachel
+    #: heisst „es gibt nichts zu verbessern", und das waere hier eine
+    #: Behauptung (Paragraph 5.79).
+    berechnet_am: datetime | None

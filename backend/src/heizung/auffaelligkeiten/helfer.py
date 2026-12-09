@@ -115,6 +115,25 @@ def ist_belegt(lage: Datenlage, room_id: int, zeitpunkt: datetime) -> bool:
     return any(a.ankunft <= zeitpunkt < a.abreise for a in lage.aufenthalte_von(room_id))
 
 
+def gaestezimmer(lage: Datenlage) -> list[Zimmer]:
+    """Die **buchbaren** Zimmer — ohne Rezeption, Gang und Lager.
+
+    Vier Regeln sprechen ueber einen Gast, der nicht da ist: „frei und zu
+    warm", „frei und Ventil offen", „heizt nach der Abreise weiter",
+    „zu frueh vorgeheizt". Ein Allgemeinbereich hat keinen Gast; „frei"
+    ist dort der Dauerzustand. Ein Befund darueber ist kein Befund,
+    sondern die Rezeption (Befund des Betreibers vom 09.12.2026: dort
+    stand „Rezeption" in der Liste der zu warmen freien Zimmer).
+
+    **Die uebrigen Regeln sehen diese Raeume weiter.** Ein Gang, der
+    morgens seinen Sollwert nicht erreicht, ist derselbe Vorlauf-Befund
+    wie ein Zimmer; ein Panel, das dauernd laeuft, ebenso. Der Filter
+    gehoert deshalb in die vier Regeln und nicht in die Datenlage —
+    sonst verschwinden die Raeume aus Aussagen, in die sie gehoeren.
+    """
+    return [z for z in lage.zimmer if z.buchbar]
+
+
 def freie_stunden(lage: Datenlage, room_id: int) -> list[Zimmerstunde]:
     """Die Stunden, in denen das Zimmer **nicht** belegt war.
 
@@ -220,6 +239,7 @@ def grad(wert: Decimal) -> str:
 
 
 __all__ = [
+    "gaestezimmer",
     "STUNDE",
     "anteil_pct",
     "auf_schritt",
