@@ -50,6 +50,7 @@ app: Celery = Celery(
         "heizung.tasks.gehaeuse_tasks",
         "heizung.tasks.schutz_tasks",
         "heizung.tasks.wetter_tasks",
+        "heizung.tasks.auffaelligkeiten_tasks",
     ],
 )
 
@@ -273,6 +274,20 @@ app.conf.update(
         "wetter-prognose-3h": {
             "task": "heizung.hole_wetter_prognose",
             "schedule": crontab(minute=30, hour="*/3"),
+            "options": {"queue": "heizung_default"},
+        },
+        # Die Auffaelligkeiten vorausrechnen (09.12.2026). Der Lauf
+        # braucht gemessene 19,3 s; im Abruf lief er in den Abbruch des
+        # Browsers nach 15 s. Begruendung der halben Stunde steht im
+        # Modul-Docstring von ``tasks/auffaelligkeiten_tasks``.
+        #
+        # Auf :07 und :37 und nicht auf :00 und :30: dort liegen die
+        # Engine-Auswertung, der Relais-Orchestrator und der
+        # Belegungs-Import, und 19 Sekunden Datenbank neben einem
+        # Downlink-Lauf sind eine Gleichzeitigkeit, die niemand braucht.
+        "auffaelligkeiten-stand-30min": {
+            "task": "heizung.rechne_auffaelligkeiten",
+            "schedule": crontab(minute="7,37"),
             "options": {"queue": "heizung_default"},
         },
     },

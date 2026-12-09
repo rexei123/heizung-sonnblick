@@ -30,10 +30,17 @@
  * Wegklicken zurück. Ohne Rückweg wäre ein Fehlklick eine Sackgasse,
  * bis sich die Zahl um die Hälfte ändert.
  *
- * **Keine Links in die Zimmer.** `betroffene` trägt Zimmer**nummern**
- * („12a"), nicht `room_id` — ein Link daraus wäre geraten. Die Nummern
- * stehen als Text, und wer nachsehen will, nimmt die Zimmerliste. (Die
- * Tipps-Kachel hat dasselbe Problem und löst es genauso.)
+ * **Eine Karte je Regel, nicht je Zimmer** (09.12.2026). Am
+ * Produktivstand standen hier **93 Karten**, davon 84 derselbe Satz mit
+ * anderer Zimmernummer. Die Zimmer-Regeln kommen seither als Sammelkarte
+ * („Frei, aber Ventil offen: 23 Zimmer") mit aufklappbarer Zimmerliste;
+ * wegklicken gilt für die Karte. Aus 93 werden damit rund zwölf.
+ *
+ * **Der Stand steht über der Liste.** Gerechnet wird im Hintergrund, alle
+ * dreißig Minuten — der Durchgang braucht 19,3 Sekunden, der Browser
+ * bricht nach 15 ab. Ohne Zeitpunkt wäre eine zwei Tage alte Zahl von
+ * einer frischen nicht zu unterscheiden; ohne den Fall „wird berechnet"
+ * sähe der erste Start aus wie „nichts gefunden" (§5.79).
  *
  * **Die Oberfläche ändert nichts.** Kein Knopf hier stellt einen
  * Sollwert. Der Vorschlag ist ein Satz mit Ziel und Wertepaar; die
@@ -44,7 +51,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
+import {
+  AnalyseFehler,
+  AnalyseSkelett,
+} from "@/components/patterns/analyse-zustand";
 import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,10 +64,16 @@ import {
   type Auffaelligkeit,
   type Auffaelligkeiten,
   type Betroffen,
+  type Posten,
   type WartendeRegel,
 } from "@/lib/api/analyse";
 import { fehlerText } from "@/lib/api/fehler";
-import { formatCalendarDate, formatDateTime } from "@/lib/format";
+import {
+  formatCalendarDate,
+  formatDateTime,
+  formatRelative,
+  formatTime,
+} from "@/lib/format";
 
 /** Material-Symbol und Wort je Kategorie. Die Werte kommen aus `Kategorie`. */
 const KATEGORIE: Record<string, { wort: string; icon: string }> = {
@@ -171,6 +187,8 @@ export function AnalyseAuffaelligkeiten() {
           gegenstand="Die Auffälligkeiten"
           onWiederholen={() => void refetch()}
         />
+      ) : data === null ? (
+        <WirdBerechnet onWiederholen={() => void refetch()} />
       ) : (
         <>
           <Kopfzeilen daten={data} />
@@ -184,6 +202,35 @@ export function AnalyseAuffaelligkeiten() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Noch kein Stand — und das ist **nicht** „nichts gefunden".
+ *
+ * Der Fall tritt beim ersten Start auf, bis der Hintergrund-Auftrag
+ * einmal gelaufen ist, und nach einem Formatwechsel. Beides ist in
+ * höchstens dreißig Minuten vorbei, deshalb ein Hinweis mit Knopf und
+ * kein Fehler: ein roter Kasten würde eine Störung behaupten, die es
+ * nicht gibt (§5.79).
+ */
+function WirdBerechnet({ onWiederholen }: { onWiederholen: () => void }) {
+  return (
+    <div
+      className="border-border bg-surface mt-4 rounded-lg border p-4"
+      data-testid="auffaelligkeiten-wird-berechnet"
+    >
+      <p className="text-text-secondary text-sm">
+        Die Auffälligkeiten werden gerade berechnet. Der Durchgang läuft im
+        Hintergrund und braucht ein paar Sekunden; spätestens in einer halben
+        Stunde steht hier ein Stand.
+      </p>
+      <div className="mt-3">
+        <Button size="sm" variant="secondary" onClick={onWiederholen}>
+          Erneut nachsehen
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -212,6 +259,14 @@ function Kopfzeilen({ daten }: { daten: Auffaelligkeiten }) {
         Eine Gruppen-Regel meldet erst ab {daten.min_zimmer} Zimmern oder{" "}
         {anteil} ihrer Gruppe. Einzelne Zimmer, einzelne Geräte und das ganze
         Haus kennen diese Schranke nicht.
+      </p>
+      <p
+        className="text-text-tertiary text-xs"
+        data-testid="auffaelligkeiten-stand"
+      >
+        Stand: {formatTime(daten.berechnet_am)} (
+        {formatRelative(daten.berechnet_am)}
+        ). Gerechnet wird im Hintergrund, etwa halbstündlich.
       </p>
       {daten.weggeklickt_gesamt > 0 && !mitWeggeklicktenSichtbar(daten) ? (
         <p
@@ -380,6 +435,8 @@ function Zeile({
         </div>
       </div>
 
+      {fall.posten.length > 0 ? <Postenliste posten={fall.posten} /> : null}
+
       {fall.betroffene.length > 0 ? (
         <p
           className="text-text-tertiary mt-3 text-xs"
@@ -434,6 +491,66 @@ function Zeile({
  * diesen Abschnitt.
  */
 /**
+ * Die Zimmer einer Sammelkarte, aufklappbar und nach Schwere geordnet.
+ *
+ * **Zugeklappt als Vorgabe.** Die Karte sagt die Zahl im Titel („23
+ * Zimmer"); wer wissen will, welche, klappt auf. Dreiundzwanzig Zeilen
+ * im Normalfall wären dasselbe Problem wie dreiundzwanzig Karten, nur
+ * eingerückt.
+ *
+ * **Die Reihenfolge kommt aus der Antwort.** Sie ist nach Schwere
+ * geordnet, und zwar mit der Zahl, die die Regel gerechnet hat. Ein
+ * Sortieren hier wäre eine zweite Rangfolge nach einem Maß, das die
+ * Oberfläche nicht kennt (§5.53).
+ *
+ * ``<details>`` und nicht ein eigener Knopf: Aufklappen, Tastatur und
+ * die Ansage für Screenreader bringt das Element mit; ein Nachbau mit
+ * ``aria-expanded`` wäre mehr Code für dasselbe.
+ */
+function Postenliste({ posten }: { posten: Posten[] }) {
+  return (
+    <details className="mt-3 text-xs" data-testid="auffaelligkeit-posten">
+      <summary className="text-text-secondary hover:text-text-primary cursor-pointer">
+        {posten.length === 1 ? "Das Zimmer" : `Alle ${posten.length} Zimmer`}{" "}
+        anzeigen
+      </summary>
+      <ul className="mt-2 space-y-1">
+        {posten.map((p, i) => (
+          <li
+            key={`${p.text}-${i}`}
+            className="text-text-tertiary flex flex-wrap gap-x-3"
+            data-testid="auffaelligkeit-posten-zeile"
+          >
+            <span className="text-text-secondary min-w-14 font-medium">
+              {p.room_id === null ? (
+                p.text
+              ) : (
+                <Link
+                  /* Zeichenkette, kein Objekt — Paragraph 5.16. */
+                  href={`/zimmer/${p.room_id}` as never}
+                  className="text-primary hover:underline"
+                  data-testid="auffaelligkeit-posten-link"
+                  aria-label={`Zimmer ${p.text} öffnen`}
+                >
+                  {p.text}
+                </Link>
+              )}
+            </span>
+            {Object.entries(p.zahlen)
+              .filter(([, wert]) => wert !== "")
+              .map(([name, wert]) => (
+                <span key={name}>
+                  {name.replaceAll("_", " ")}: {wert}
+                </span>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/**
  * Die betroffenen Zimmer — als Links, wo es ein Zimmer gibt.
  *
  * **Angezeigt wird immer die Nummer.** „12a" steht an der Tür; die
@@ -471,7 +588,6 @@ function Betroffene({ eintraege }: { eintraege: Betroffen[] }) {
     </>
   );
 }
-
 
 function Wartend({ regeln }: { regeln: WartendeRegel[] }) {
   if (regeln.length === 0) return null;

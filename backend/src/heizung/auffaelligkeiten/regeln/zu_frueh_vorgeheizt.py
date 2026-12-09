@@ -28,7 +28,13 @@ from decimal import Decimal
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
-from heizung.auffaelligkeiten.helfer import STUNDE, median, soll_verfehlt, stunden_zwischen
+from heizung.auffaelligkeiten.helfer import (
+    STUNDE,
+    gaestezimmer,
+    median,
+    soll_verfehlt,
+    stunden_zwischen,
+)
 from heizung.config import get_settings
 
 SCHLUESSEL = "zu_frueh_vorgeheizt"
@@ -42,7 +48,14 @@ SUCHFENSTER = timedelta(hours=12)
 def pruefe(lage: Datenlage) -> list[Befund]:
     settings = get_settings()
     vorlaeufe: list[tuple[int, Decimal]] = []
+    # Nur buchbare Zimmer. Ein Allgemeinbereich hat keine Anreise — heute
+    # steht dort also ohnehin keine, und wenn doch einmal eine eingetragen
+    # wird (Rezeption als „belegt" waehrend einer Veranstaltung), ist das
+    # keine Ankunft, auf die vorgeheizt wird.
+    buchbar = {z.room_id for z in gaestezimmer(lage)}
     for a in lage.aufenthalte:
+        if a.room_id not in buchbar:
+            continue
         if a.ankunft < lage.ab:
             # Eine Anreise vor dem Fenster: die Stunden davor kennt die
             # Datenlage nicht, der Vorlauf waere kuenstlich kurz.
@@ -63,7 +76,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
     betroffen = sorted(
         {
             z.nummer
-            for z in lage.zimmer
+            for z in gaestezimmer(lage)
             if z.room_id in {r for r, w in vorlaeufe if w > settings.vorheiz_vorlauf_h}
         }
     )

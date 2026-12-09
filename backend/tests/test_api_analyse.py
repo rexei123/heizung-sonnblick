@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import (
 
 from alembic import command
 from heizung.api.v1.analyse import _vorschlag_read
+from heizung.auffaelligkeiten import dienst, schnappschuss
 from heizung.auffaelligkeiten.basis import Vorschlag, ZielArt
 from heizung.auth.password import hash_password
 from heizung.auth.rate_limit import limiter
@@ -108,6 +109,33 @@ async def http_client(setup_engine: AsyncEngine) -> AsyncIterator[httpx.AsyncCli
             yield client
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def stand(setup_engine: AsyncEngine) -> AsyncIterator[None]:
+    """Ein Schnappschuss in der Datenbank — sonst sagt der Endpunkt „noch keiner".
+
+    Seit dem 09.12.2026 rechnet der Endpunkt nicht mehr selbst: er liest
+    den Stand, den der Hintergrund-Auftrag alle dreissig Minuten schreibt
+    (``tasks/auffaelligkeiten_tasks``). Ohne diese Fixture ist
+    ``stand`` in der Antwort ``null``, und genau das prueft
+    ``test_ohne_schnappschuss_wird_gerechnet``.
+
+    Gerechnet wird hier **einmal** mit demselben Aufruf wie im Auftrag.
+    Ein von Hand gebautes JSON waere eine zweite Form derselben Daten und
+    wuerde eine Formatabweichung nicht finden (Paragraph 5.53).
+    """
+    sessionmaker = async_sessionmaker(setup_engine, expire_on_commit=False)
+    async with sessionmaker() as session:
+        ergebnis = await dienst.rechne(session)
+        await schnappschuss.schreibe_stand(session, ergebnis, dauer_ms=1)
+        await session.commit()
+    try:
+        yield None
+    finally:
+        async with sessionmaker() as session:
+            await session.execute(text("DELETE FROM auffaelligkeiten_stand"))
+            await session.commit()
 
 
 @pytest_asyncio.fixture
@@ -550,7 +578,7 @@ async def test_die_tipps_kachel_ist_admin_only(
 
 
 async def test_die_schranke_steht_in_der_antwort(
-    http_client: httpx.AsyncClient, users: dict[str, str]
+    http_client: httpx.AsyncClient, users: dict[str, str], stand: None
 ) -> None:
     """Die Oberflaeche tippt „fuenf Zimmer" nicht in ihren Text.
 
@@ -559,17 +587,46 @@ async def test_die_schranke_steht_in_der_antwort(
     dieselbe Entscheidung wie bei den Ventil-Schwellen).
     """
     await _login(http_client, users["admin"], users["password"])
-    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()
+    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()["stand"]
 
     assert body["fenster_tage"] >= 1
     assert body["min_zimmer"] >= 1
     assert Decimal(str(body["min_anteil_pct"])) > 0
     assert body["von"] < body["bis"]
     assert isinstance(body["weggeklickt_gesamt"], int)
+    # Der Zeitpunkt des Standes, den die Oberflaeche als „Stand: 14:30"
+    # zeigt. Ohne ihn waere die Antwort eine Zahlenreihe, der niemand
+    # ansehen kann, ob sie von heute ist.
+    assert body["berechnet_am"]
+
+
+async def test_ohne_schnappschuss_wird_gerechnet(
+    http_client: httpx.AsyncClient, users: dict[str, str]
+) -> None:
+    """Kein Stand heisst ``stand: null`` — und **nicht** eine leere Liste.
+
+    Diese Probe ist der Beleg dafuer, dass der Endpunkt den Schnappschuss
+    liest und nicht selbst rechnet: ohne die ``stand``-Fixture gibt es
+    keinen, und eine Antwort mit Zahlen waere hier der Befund, dass die
+    19 Sekunden noch im Abruf stecken.
+
+    Eine leere Liste hiesse „nichts gefunden", und das ist das Gegenteil
+    von „noch nicht gerechnet" (Paragraph 5.79).
+    """
+    await _login(http_client, users["admin"], users["password"])
+    resp = await http_client.get("/api/v1/analyse/auffaelligkeiten")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"stand": None}
+
+    # Dieselbe Aussage fuer die Tipps-Kachel: keine Tipps, aber mit Grund.
+    tipps = (await http_client.get("/api/v1/analyse/tipps")).json()
+    assert tipps["tipps"] == []
+    assert tipps["berechnet_am"] is None
 
 
 async def test_jede_zeile_traegt_regel_fall_und_zahlen(
-    http_client: httpx.AsyncClient, users: dict[str, str]
+    http_client: httpx.AsyncClient, users: dict[str, str], stand: None
 ) -> None:
     """Was die Oberflaeche zum Wegklicken braucht, steht in jeder Zeile.
 
@@ -578,10 +635,13 @@ async def test_jede_zeile_traegt_regel_fall_und_zahlen(
     „Etage 3 dreht hoch" weg ist.
     """
     await _login(http_client, users["admin"], users["password"])
-    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()
+    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()["stand"]
 
     for zeile in body["auffaelligkeiten"]:
         assert zeile["regel"]
+        for posten in zeile["posten"]:
+            assert posten["text"]
+            assert posten["room_id"] is None or isinstance(posten["room_id"], int)
         assert zeile["schluessel"].startswith(zeile["regel"])
         assert 1 <= zeile["nummer"] <= 20
         assert zeile["titel"] and zeile["befund"]
@@ -630,7 +690,7 @@ async def test_die_marke_geht_als_zeichenkette_hinaus() -> None:
 
 
 async def test_wartende_regeln_haben_einen_namen(
-    http_client: httpx.AsyncClient, users: dict[str, str]
+    http_client: httpx.AsyncClient, users: dict[str, str], stand: None
 ) -> None:
     """„Sammelt Daten" nennt die Regel — sonst sieht sie aus wie fehlend.
 
@@ -638,7 +698,7 @@ async def test_wartende_regeln_haben_einen_namen(
     dass eine wartende Zeile vollstaendig ist (Paragraph 5.79).
     """
     await _login(http_client, users["admin"], users["password"])
-    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()
+    body = (await http_client.get("/api/v1/analyse/auffaelligkeiten")).json()["stand"]
 
     for wartend in body["wartend"]:
         assert wartend["titel"]

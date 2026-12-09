@@ -407,6 +407,29 @@ export const betroffenSchema = z.object({
   room_id: z.number().nullable(),
 });
 
+/**
+ * Ein Zimmer **innerhalb** einer Sammelkarte — mit seinen eigenen Zahlen.
+ *
+ * Seit dem 09.12.2026 fasst das Backend die Zimmer-Regeln je Regel zu
+ * **einer** Karte zusammen („Frei, aber Ventil offen: 23 Zimmer"); die
+ * Zimmer stehen als Posten darunter, nach Schwere geordnet, und jeder
+ * trägt die Zahl, die ihn dorthin gebracht hat. Vorher waren das 23
+ * eigene Karten mit demselben Satz.
+ *
+ * **Die Schwere steht nicht drin.** Sie ordnet die Liste im Backend und
+ * ist zwischen Regeln nicht vergleichbar — „7" sind bei einer Regel
+ * Stunden, bei der nächsten Kelvin. Eine Zahl ohne Einheit auf dem Schirm
+ * wäre eine Einladung, sie zu vergleichen.
+ */
+export const postenSchema = z.object({
+  /** Die Zimmernummer, wie sie an der Tür steht. */
+  text: z.string(),
+  /** `null` heißt „kein Zimmer dahinter" — dann bleibt der Text ein Text. */
+  room_id: z.number().nullable(),
+  /** Die Zahlen **dieses** Zimmers, nicht der Karte. */
+  zahlen: z.record(z.string(), z.string()),
+});
+
 export const auffaelligkeitSchema = z.object({
   /** Schlüssel der **Regel** — das Wegklicken braucht ihn. */
   regel: z.string(),
@@ -435,6 +458,13 @@ export const auffaelligkeitSchema = z.object({
    * zum Link.
    */
   betroffene: z.array(betroffenSchema),
+  /**
+   * Die Zimmer einer Sammelkarte, nach Schwere geordnet. Leer bei
+   * Gruppen- und Haus-Regeln — dort ist der Befund selbst die Aussage
+   * über viele Zimmer, und eine Liste darunter wäre dieselbe Zahl
+   * zweimal.
+   */
+  posten: z.array(postenSchema),
   /** Je Regel andere Zahlen, deshalb eine Abbildung und keine Felder. */
   zahlen: z.record(z.string(), z.string()),
   weggeklickt: z.boolean(),
@@ -473,6 +503,29 @@ export const auffaelligkeitenSchema = z.object({
    */
   wartend: z.array(wartendeRegelSchema),
   weggeklickt_gesamt: z.number(),
+  /**
+   * Wann gerechnet wurde — **nicht** wann abgerufen wurde.
+   *
+   * Der Durchgang läuft seit dem 09.12.2026 im Hintergrund (alle dreißig
+   * Minuten), weil er auf dem Produktivstand 19,3 Sekunden braucht und
+   * der Browser nach 15 abbricht. Die Oberfläche zeigt den Zeitpunkt
+   * deshalb an: ohne ihn wäre eine zwei Tage alte Zahl von einer frischen
+   * nicht zu unterscheiden (§5.76 — die Wirkung sichtbar machen, nicht
+   * den Mechanismus).
+   */
+  berechnet_am: z.string(),
+});
+
+/**
+ * Die Hülle um den Stand — `stand: null` heißt „wird gerade gerechnet".
+ *
+ * Eine leere Liste hieße „nichts gefunden", und das ist das Gegenteil
+ * (§5.79). Den Fall gibt es genau zweimal: beim ersten Start, bevor der
+ * Hintergrund-Auftrag einmal gelaufen ist, und wenn ein Stand in einem
+ * Format liegt, das diese Fassung nicht liest.
+ */
+export const auffaelligkeitenAntwortSchema = z.object({
+  stand: auffaelligkeitenSchema.nullable(),
 });
 
 export const tippSchema = z.object({
@@ -493,23 +546,27 @@ export const tippsSchema = z.object({
   /** Die Höchstzahl kommt aus der Antwort — die Kachel tippt keine „3". */
   hoechstzahl: z.number(),
   min_tage_folge: z.number(),
+  /** `null` heißt „noch nicht gerechnet" — siehe `auffaelligkeitenAntwortSchema`. */
+  berechnet_am: z.string().nullable(),
 });
 
 export type Vorschlag = z.infer<typeof vorschlagSchema>;
 export type Betroffen = z.infer<typeof betroffenSchema>;
+export type Posten = z.infer<typeof postenSchema>;
 export type Auffaelligkeit = z.infer<typeof auffaelligkeitSchema>;
 export type WartendeRegel = z.infer<typeof wartendeRegelSchema>;
 export type Auffaelligkeiten = z.infer<typeof auffaelligkeitenSchema>;
 export type Tipp = z.infer<typeof tippSchema>;
 export type Tipps = z.infer<typeof tippsSchema>;
 
+/** `null` heißt „noch kein Stand", nicht „nichts gefunden". */
 export async function fetchAuffaelligkeiten(
   mitWeggeklickten: boolean,
-): Promise<Auffaelligkeiten> {
+): Promise<Auffaelligkeiten | null> {
   const daten = await apiClient.get<unknown>(
     `/api/v1/analyse/auffaelligkeiten?weggeklickte=${mitWeggeklickten}`,
   );
-  return auffaelligkeitenSchema.parse(daten);
+  return auffaelligkeitenAntwortSchema.parse(daten).stand;
 }
 
 /**

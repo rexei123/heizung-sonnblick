@@ -162,6 +162,36 @@ class Vorschlag:
 
 
 @dataclass(frozen=True, slots=True)
+class Posten:
+    """Ein Zimmer (oder Geraet) **innerhalb** einer gebuendelten Karte.
+
+    Sieben Regeln melden einen Fall je Zimmer. Am 09.12.2026 waren das
+    auf dem Produktivstand 84 von 93 Karten — und 84 Karten, die
+    denselben Satz mit anderer Nummer tragen, sind keine Liste mehr,
+    sondern eine Wand. Der Dienst fasst sie deshalb zu **einer** Karte
+    je Regel zusammen; was vom einzelnen Zimmer bleibt, steht hier.
+
+    **Die Zahlen bleiben je Zimmer.** Ein Posten ist keine Zeile ohne
+    Inhalt: ``zahlen`` sind genau die Zahlen, die der Befund dieses
+    Zimmers getragen hat. Eine Karte, die nur „23 Zimmer" sagt, waere
+    kuerzer und wertlos — der Betreiber will wissen, welches Zimmer wie
+    weit offen stand.
+
+    ``schwere`` ist die Zahl, nach der die Liste sortiert wird — je
+    Regel eine andere Groesse (Stunden, Kelvin, Prozent), und deshalb
+    **nicht** vergleichbar zwischen Regeln. Sie steht nicht in der
+    Oberflaeche; sie ordnet nur.
+    """
+
+    #: Die Anzeige — die Zimmernummer, wie sie an der Tuer steht.
+    text: str
+    #: Die Kennung fuer den Link, wenn es ein Zimmer dahinter gibt.
+    room_id: int | None = None
+    schwere: Decimal | None = None
+    zahlen: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class Befund:
     """Eine Auffaelligkeit, wie eine Regel sie meldet.
 
@@ -197,6 +227,23 @@ class Befund:
     #: den Audit-Eintrag, damit spaeter nachvollziehbar ist, **was**
     #: jemand weggeklickt hat.
     zahlen: dict[str, str] = field(default_factory=dict)
+    #: Wie schwer **dieser** Fall ist, in der Groesse der Regel: Stunden
+    #: bei einem offenen Ventil, Kelvin bei einem zu warmen Zimmer,
+    #: Prozent bei einem Gegenlauf.
+    #:
+    #: Nur fuer die **Reihenfolge** innerhalb einer gebuendelten Karte
+    #: (``Posten.schwere``). Zwischen zwei Regeln ist sie nicht
+    #: vergleichbar, und sie steht nirgends in der Oberflaeche — eine
+    #: Zahl ohne Einheit waere dort eine Behauptung.
+    #:
+    #: ``None`` heisst „diese Regel nennt keine Groesse". Dann sortiert
+    #: die Liste nach der Zimmernummer; das ist eine Reihenfolge und
+    #: keine Rangfolge, und sie behauptet auch keine.
+    schwere: Decimal | None = None
+    #: Die Einzelfaelle **einer gebuendelten Karte**. Leer bei jedem
+    #: Befund, den eine Regel selbst gemeldet hat — die Buendelung macht
+    #: der Dienst (``dienst._buendel``).
+    posten: tuple[Posten, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,10 +279,29 @@ class Regel:
     #: (Paragraph 5.79: ein Melder, der nichts gesehen hat, darf nicht
     #: gruen melden).
     braucht_wetter: bool = False
+    #: ``True`` heisst: die Regel **fasst selbst schon zusammen**, obwohl
+    #: ihr Umfang GERAET oder ZIMMER ist. Dann wird sie nicht gebuendelt.
+    #:
+    #: Es gibt genau einen Fall, Regel 18: „mehrere Batterien gleichzeitig
+    #: schwach" ist **ein** Befund ueber viele Geraete und nicht einer je
+    #: Geraet. Eine Buendelung darueber waere eine Karte mit einem Posten
+    #: und einem schlechteren Titel.
+    sammelt_selbst: bool = False
+
+    @property
+    def buendelt(self) -> bool:
+        """Ob die Faelle dieser Regel zu **einer** Karte zusammenkommen.
+
+        Umfang GRUPPE und HAUS nicht: dort ist ein Befund ohnehin eine
+        Aussage ueber viele Zimmer („Doppelzimmer dreht hoch"), und zwei
+        Gruppen sind zwei Aussagen.
+        """
+        return self.umfang in (Umfang.ZIMMER, Umfang.GERAET) and not self.sammelt_selbst
 
 
 __all__ = [
     "Befund",
+    "Posten",
     "Kategorie",
     "Regel",
     "Umfang",
