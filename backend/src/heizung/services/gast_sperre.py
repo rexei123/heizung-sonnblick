@@ -26,6 +26,18 @@ werden, und wer es vergisst, hat genau das Problem zurueck, das diese
 Datei loest (dieselbe Klasse wie das Gnaden-Fenster, das Sprint 20f
 entfernt hat). Der Statuswechsel ist dagegen ein Befund.
 
+**Nachtrag 09.12.2026: „mit der Abreise" hiess bisher „mit der
+Abreise in ein leeres Haus".** Die Bedingung verlangte den Uebergang
+OCCUPIED -> VACANT, und den gibt es nur, wenn fuer das Zimmer keine
+weitere Buchung vorliegt. Liegt eine vor, lautet der abgeleitete Status
+RESERVED -- und die Sperre blieb stehen, genau fuer den naechsten Gast,
+dem sie nicht gehoert. Das ist derselbe Befund wie bei den
+Uebersteuerungen; die Frage steht seither in
+``services/abreise.ist_abreise``, und beide Haken lesen sie dort. Hinter
+dem Schalter ``ABREISE_BEENDET_UEBERSTEUERUNG`` (Vorgabe aus), weil es
+eine Aenderung am Befehlspfad zum Geraet ist -- die Sperre schickt einen
+Funkbefehl (``child_lock``).
+
 **Allgemeinbereiche koennen das nicht haben.** Ein Zimmer mit nicht
 buchbarem Raumtyp wechselt nie auf VACANT — ``sync_room_status`` laesst
 seinen Status stehen (Sprint 24d). Eine Sperre „bis Check-out" wuerde
@@ -51,6 +63,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from heizung.models.enums import RoomStatus
 from heizung.models.room import Room
 from heizung.services import child_lock
+from heizung.services.abreise import ist_abreise
 from heizung.services.business_audit_service import record_business_action
 
 logger = logging.getLogger(__name__)
@@ -68,12 +81,18 @@ async def loese_bei_checkout(
     previous_status: RoomStatus,
     new_status: RoomStatus,
 ) -> bool:
-    """Loest die Sperre, wenn das Zimmer auf ``VACANT`` wechselt.
+    """Loest die Sperre, wenn der Gast abgereist ist.
 
-    Greift nur, wenn **alle drei** Bedingungen stimmen: der Uebergang ist
-    OCCUPIED -> VACANT, die Sperre steht, und sie war als „bis Check-out"
+    Greift nur, wenn **alle drei** Bedingungen stimmen: der Statuswechsel
+    ist eine Abreise, die Sperre steht, und sie war als „bis Check-out"
     gesetzt. Eine dauerhaft gesetzte Sperre bleibt stehen — sie ist eine
     Entscheidung ueber das Zimmer und nicht ueber den Gast.
+
+    **Was eine Abreise ist, sagt ``abreise.ist_abreise``** — dieselbe
+    Stelle, die ``override_pms_hook`` liest. OCCUPIED -> VACANT immer;
+    OCCUPIED -> RESERVED nur mit eingeschaltetem Schalter
+    ``ABREISE_BEENDET_UEBERSTEUERUNG``. Steht er aus, ist das Verhalten
+    dieser Funktion unveraendert.
 
     Beide Felder werden zurueckgesetzt, nicht nur eines: ein stehen
     gelassenes ``guest_block_bis_checkout`` wuerde beim naechsten Setzen
@@ -86,7 +105,7 @@ async def loese_bei_checkout(
     derselbe Idempotenz-Pfad wie in ``auto_revoke_on_checkout``, denn ein
     Protokoll voller Nicht-Ereignisse verdeckt die echten.
     """
-    if previous_status != RoomStatus.OCCUPIED or new_status != RoomStatus.VACANT:
+    if not ist_abreise(previous_status, new_status):
         return False
 
     room = await session.get(Room, room_id)

@@ -23,6 +23,27 @@ Ueberlappende Buchungen bleiben unberuehrt: dort bleibt das Zimmer
 nicht wirksam. Das Fenster hat also nie den Fall geschuetzt, fuer den man
 es vermuten wuerde.
 
+**Korrektur vom 09.12.2026 — „ohne Ausnahme" stimmte nicht.** Der Satz
+darueber stand hier vierzehn Monate, und die Bedingung im Rumpf hat ihn
+nie eingeloest: sie verlangte ``new_status == VACANT``, und diesen
+Uebergang gibt es nur ohne weitere Buchung. Liegt eine vor, lautet der
+abgeleitete Status ``RESERVED`` (``occupancy_service.derive_room_status``)
+— und der Haken griff **nicht**. Das Gnaden-Fenster war damit genau fuer
+den Fall entfernt worden, in dem die Regel ohnehin nicht wirkte: Abreise
+11:00, Anreise 14:00, dasselbe Zimmer.
+
+Die Luecke ist seit dem 09.12.2026 schliessbar, aber nicht geschlossen:
+sie haengt am Schalter ``ABREISE_BEENDET_UEBERSTEUERUNG`` (Vorgabe
+**aus**). Die Frage „ist das eine Abreise" steht in
+``services/abreise.ist_abreise`` und nur dort — dieselbe Stelle liest
+``gast_sperre``. Dass sie vorher zweimal im Code stand, ist der Grund,
+warum der Widerspruch so lange unentdeckt blieb (Paragraph 5.53, und
+Paragraph 5.20 zum aspirativen Satz als Doku-Drift).
+
+Befund mit allen Fundstellen:
+``docs/status/2026-12-09-anreise-abreise-untersuchung.md``. Weg zum
+Einschalten: RUNBOOK Paragraph 10bp.
+
 Sprint 13 Hygiene (B-12c-AuditGap): zusaetzlich wird pro effektiver
 Revokation ein BusinessAudit-Eintrag ``OVERRIDES_AUTO_REVOKED_ON_CHECKOUT``
 in derselben Transaktion geschrieben. Override-IDs stehen NICHT im Audit
@@ -51,6 +72,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from heizung.models.enums import RoomStatus
 from heizung.services import override_service
+from heizung.services.abreise import ist_abreise
 from heizung.services.business_audit_service import record_business_action
 
 logger = logging.getLogger(__name__)
@@ -71,7 +93,7 @@ async def auto_revoke_on_checkout(
     new_status: RoomStatus,
     now: datetime,
 ) -> int:
-    """Revokes alle aktiven Overrides, wenn der Raum auf ``VACANT`` wechselt.
+    """Revokes alle aktiven Overrides, wenn der Gast abgereist ist.
 
     Schreibt bei effektiver Revokation einen
     ``OVERRIDES_AUTO_REVOKED_ON_CHECKOUT`` BusinessAudit-Eintrag in
@@ -80,6 +102,12 @@ async def auto_revoke_on_checkout(
     **Sprint 20f (T5): ohne Gnaden-Fenster.** Vorher unterblieb der
     Widerruf, wenn innerhalb von vier Stunden ein Folgegast erwartet wurde.
     Jetzt endet jeder Override mit jeder Abreise — siehe Modul-Kopf.
+
+    **Welcher Statuswechsel eine Abreise ist, entscheidet
+    ``abreise.ist_abreise``** und nicht diese Funktion. ``OCCUPIED ->
+    VACANT`` immer; ``OCCUPIED -> RESERVED`` nur mit eingeschaltetem
+    Schalter ``ABREISE_BEENDET_UEBERSTEUERUNG``. Steht er aus, ist das
+    Verhalten dieser Funktion unveraendert.
 
     ``now`` bleibt in der Signatur, obwohl die Funktion den Wert nicht mehr
     selbst braucht: sie reicht ihn an ``revoke_all_active_overrides`` weiter,
@@ -93,7 +121,7 @@ async def auto_revoke_on_checkout(
     greift oder kein aktiver Override existiert). Bei Returncount 0 wird
     KEIN Audit geschrieben (Idempotenz-Pfad analog 12c).
     """
-    if previous_status != RoomStatus.OCCUPIED or new_status != RoomStatus.VACANT:
+    if not ist_abreise(previous_status, new_status):
         return 0
 
     revoked = await override_service.revoke_all_active_overrides(

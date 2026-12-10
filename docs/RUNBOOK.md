@@ -14741,3 +14741,165 @@ gegen einen Wetter-Alarm), §5.79 (ein Melder, dem niemand glaubt), §5.53
 abgeleitet), §5.74 (Kalendertag-Strings nie durch `new Date()`),
 `docs/specs/2026-12-05-analyse-tipps.md` (die Spezifikation),
 `docs/status/2026-12-05-analyse-wetter.md`.
+
+## 10bp. Die Abreise beendet die Übersteuerung (Schalter, Vorgabe aus)
+
+**Stand 09.12.2026: gebaut, nicht eingeschaltet.** Der Schalter liegt im
+Repo, auf dem Server steht er auf `false`. Dieser Abschnitt ist die
+Anleitung für den Termin, an dem das gemeinsam gemacht wird.
+
+### Was er ändert
+
+Ohne den Schalter endet eine Gast-Übersteuerung mit der Abreise **nur,
+wenn danach nichts gebucht ist**. Liegt für das Zimmer eine weitere
+Buchung vor — auch die Anreise desselben Tages um 14:00 —, wechselt das
+Zimmer um 11:00 nicht auf „frei", sondern auf „reserviert", und die
+Übersteuerung bleibt bis zum Ende ihrer eigenen 24 Stunden stehen. Die
+Engine wendet sie an, ohne nach dem Status zu fragen: freies Zimmer auf
+dem Wunschwert des abgereisten Gastes, Ventil offen.
+
+Mit dem Schalter greifen beide Abreise-Haken auch beim Wechsel von
+„belegt" auf „reserviert" — die Übersteuerungen werden widerrufen, und
+eine Gast-Sperre, die „bis Check-out" gesetzt war, endet.
+
+Der Befund mit allen Fundstellen steht in
+`docs/status/2026-12-09-anreise-abreise-untersuchung.md`.
+
+### Vorher: den Fall an den echten Daten belegen
+
+**Nicht einschalten, bevor die Abfrage gelaufen ist.** Dass der Code es
+zulässt, ist bewiesen; dass es im Haus passiert ist, sagt nur die
+Datenbank (§5.68).
+
+```bash
+docker exec -i deploy-db-1 psql -U heizung -d heizung -v ON_ERROR_STOP=1 -f - \
+  < /opt/heizung-sonnblick/docs/sql/2026-12-09-anreise-abreise-befund.sql
+```
+
+Die Datei setzt in ihrer ersten Zeile `default_transaction_read_only =
+on`: ein Schreibbefehl darin würde abgewiesen, nicht ausgeführt.
+
+*ERWARTET für den belegten Fall:* in Block 2 eine Zeile mit
+`source = device_manual`, `widerrufen_ort` leer und einer Zahl in
+`stunden_nach_der_abreise`. Diese Zahl ist die Zeit, die das Zimmer nach
+der Abreise auf dem Wunschwert des Vorgasts stand.
+
+*Steht dort nichts*, ist diese Ursache ausgeschlossen, und der Schalter
+hilft nicht — dann sagt Block 5, ob das Gerät den Sollwert nicht
+übernommen hat (`bestaetigt_ort` leer) oder die Hysterese zurückgehalten
+hat (Spalte `hysterese`).
+
+### Einschalten
+
+Das Merge-Fenster gilt auch hier: werktags 10 bis 12, und vorher die
+Frage, ob ein Montage- oder Eingangstest läuft (§0.3). Der Schalter
+startet `api`, `celery_worker` und `celery_beat` neu.
+
+**SSH (Server, root):**
+
+```bash
+cd /opt/heizung-sonnblick/infra/deploy
+grep -c ABREISE_BEENDET_UEBERSTEUERUNG .env
+```
+
+*ERWARTET:* `0` — die Zeile gibt es noch nicht. Steht dort `1`, ist der
+Schalter schon gesetzt; dann erst `grep ABREISE .env` lesen, bevor
+geschrieben wird.
+
+```bash
+printf 'ABREISE_BEENDET_UEBERSTEUERUNG=true\n' >> /opt/heizung-sonnblick/infra/deploy/.env
+docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml up -d api celery_worker celery_beat
+```
+
+Das `-f` ist nicht optional (§5.78).
+
+### Prüfen, dass er wirkt
+
+Der Schalter ist eine Einstellung der Anwendung; sie steht in der
+Umgebung der Container:
+
+```bash
+docker exec deploy-api-1 printenv ABREISE_BEENDET_UEBERSTEUERUNG
+```
+
+*ERWARTET:* `true`. Kommt nichts zurück, hat der Container die Datei
+nicht neu gelesen — dann war das `up -d` nicht wirksam (§5.11 ist die
+Schwesterlesson: ein Befehl, der ausgeführt wird, ist kein Nachweis).
+
+**Die Wirkung** zeigt sich erst bei der nächsten Abreise mit
+Folgebuchung. Sie ist nicht am Schalter abzulesen, sondern an der
+widerrufenen Zeile:
+
+```bash
+docker exec -i deploy-db-1 psql -U heizung -d heizung -c \
+"SELECT r.number, m.source, m.revoked_at AT TIME ZONE 'Europe/Vienna' AS widerrufen_ort, m.revoked_reason
+   FROM manual_override m JOIN room r ON r.id = m.room_id
+  WHERE m.revoked_reason = 'auto_revoke_on_checkout'
+    AND m.revoked_at > now() - interval '2 days'
+  ORDER BY m.revoked_at DESC LIMIT 20;"
+```
+
+*ERWARTET nach dem ersten Abreisetag:* Zeilen mit `widerrufen_ort` um
+11:00 Ortszeit. Vor dem Einschalten stehen dort **nur** Zimmer, die in
+ein leeres Haus abgereist sind — der Vergleich der beiden Listen ist der
+Nachweis, nicht die Zahl allein.
+
+**Und die Kennzahl, die sinken muss.** Die widerrufene Zeile belegt, dass
+der Haken greift; sie sagt nicht, dass es im Haus wärmer oder kälter
+wird. Dafür steht der Unterreiter **Analyse → Auffälligkeiten**, und
+zwei Karten dort sind die Wirkung dieses Schalters:
+
+| Karte | Stand 09.12.2026, vor dem Schalter |
+|---|---|
+| „Heizt nach der Abreise weiter" (`nach_abreise_warm`) | **31 Zimmer** |
+| „Frei, aber Ventil offen" (`frei_ventil_offen`) | **23 Zimmer** |
+
+*ERWARTET:* Die Zimmerzahl beider Karten geht zurück — nicht auf null.
+Was bleibt, hat eine andere Ursache: ein Gerät, das den Sollwert nicht
+übernimmt, oder ein zu warm eingestellter Frei-Sollwert (Block 5 der
+Abfrage trennt das).
+
+**Der Stand von vorher gehört aufgeschrieben, bevor der Schalter kommt.**
+Die beiden Karten zeigen den heutigen Stand, nicht den von letzter
+Woche; ohne notierte Ausgangszahl ist hinterher nicht zu sagen, ob der
+Rückgang vom Schalter kommt oder vom Wetter. Die Zahlen oben sind die
+Messung des Betreibers vom 09.12.2026 — wer später einschaltet, nimmt
+eine eigene (§5.76: die Wirkung überwachen, nicht die Mechanik).
+
+Die Kachel **„Aktive Übersteuerungen"** auf dem Dashboard sinkt
+ebenfalls, und zwar sofort nach dem ersten Abreisetag. Sie ist der
+schnellere, aber schwächere Melder: sie zählt auch Übersteuerungen in
+belegten Zimmern, die hier nichts zu suchen haben.
+
+**Was dabei *nicht* passiert:** der Widerruf sendet nichts von sich aus.
+Er ändert den Sollwert der nächsten Engine-Bewertung, und die entscheidet
+über einen Downlink wie immer — mit Hysterese, Entprellen und Bestätigung
+(§0 S4). Wer unmittelbar nach dem Einschalten eine Welle von Downlinks
+erwartet, erwartet das Falsche; sie kommen über die nächste Stunde
+verteilt, je Gerät einmal.
+
+### Der Rückweg
+
+```bash
+sed -i '/^ABREISE_BEENDET_UEBERSTEUERUNG=/d' /opt/heizung-sonnblick/infra/deploy/.env
+docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml up -d api celery_worker celery_beat
+docker exec deploy-api-1 printenv ABREISE_BEENDET_UEBERSTEUERUNG
+```
+
+*ERWARTET:* der letzte Befehl gibt **nichts** zurück und endet mit
+Status 1. Die Vorgabe im Code ist `false`, und damit verhält sich das
+System buchstäblich wie vor dem Einschalten — das ist als Test
+abgesichert (`test_abreise_schalter.py`, Abschnitt 2).
+
+**Was der Rückweg nicht zurücknimmt:** bereits widerrufene
+Übersteuerungen bleiben widerrufen. Eine Übersteuerung ist der Wunsch
+eines Gastes, der gegangen ist; sie wiederherzustellen wäre kein
+Rückfall, sondern eine neue Entscheidung. Wer den Wert zurück will,
+setzt ihn als neue Übersteuerung an der Rezeption.
+
+### Querverweise
+
+§0.3 (die Frage vor jedem Eingriff), §5.11 (ein ausgeführter Befehl ist
+kein Nachweis), §5.68 (Behauptung gegen Befund — der Grund, warum die
+Abfrage vor dem Schalter steht), §5.78 (`docker compose` ohne `-f`),
+§10u (der Rückfallpunkt, falls mehr als dieser Schalter zurück muss).
