@@ -107,9 +107,24 @@ class _FakeRedis:
             raise redis.RedisError("Doppelgaenger: Redis nicht erreichbar")
 
     # --- Hashes: das Entprellen -----------------------------------------
-    def hgetall(self, key: str) -> dict[str, str]:
+    def hgetall(self, key: str) -> dict[bytes, bytes]:
+        """**Antwortet in ``bytes``**, wie der echte Client (10.12.2026).
+
+        Bis zu diesem Tag gab diese Methode ``dict[str, str]`` zurueck.
+        ``redis_client.get_redis_client`` baut den Client ohne
+        ``decode_responses`` — der echte ``HGETALL`` liefert also
+        ``bytes``, bei Schluesseln wie bei Werten. Der Unterschied ist
+        nicht kosmetisch: ``entprellen`` hat den Merker mit einem
+        ``str``-Schluessel gesucht und deshalb **nie** gefunden, und dieser
+        Doppelgaenger hat zwoelf Tage lang gruen gemeldet, dass alles in
+        Ordnung sei (Paragraph 5.55).
+
+        Wer hier wieder ``str`` einsetzt, schaltet die Reproduktion in
+        ``test_s1_entprellen_sperrt_dauerhaft.py`` nicht ab — aber er
+        nimmt dieser Datei die Aussagekraft.
+        """
         self._pruefe(eigen=True)
-        return dict(self.store.get(key, {}))
+        return {k.encode(): v.encode() for k, v in self.store.get(key, {}).items()}
 
     def hset(self, key: str, *, mapping: dict[str, str]) -> int:
         self._pruefe(eigen=True)

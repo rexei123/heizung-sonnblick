@@ -9,7 +9,7 @@ Lokale Entwickler koennen die Validierung gezielt deaktivieren:
 """
 
 import os
-from datetime import time
+from datetime import date, time
 from decimal import Decimal
 from functools import lru_cache
 from typing import Final, Literal
@@ -558,15 +558,29 @@ class Settings(BaseSettings):
     # ``OCCUPIED -> RESERVED``. Die Frage selbst steht in
     # ``services/abreise.ist_abreise`` und nur dort.
     #
-    # **Vorgabe ``false``, und das ist keine Unentschlossenheit.** Es ist
-    # eine Aenderung am Befehlspfad zum Geraet in einem belegten Haus: sie
-    # wird eingeschaltet, nachdem die Abfrage aus
-    # ``docs/sql/2026-12-09-anreise-abreise-befund.sql`` den Fall an den
-    # echten Daten belegt hat, nicht vorher. Mit ``false`` verhaelt sich
-    # das System buchstaeblich wie vorher.
+    # **Vorgabe seit dem 10.12.2026 ``true``.** Bis dahin stand hier
+    # ``false``, mit der Begruendung, es sei eine Aenderung am Befehlspfad
+    # in einem belegten Haus und werde erst nach einem Befund an echten
+    # Daten eingeschaltet. Der Befund liegt vor, und er ist deutlicher als
+    # erwartet:
     #
-    # Weg zum Einschalten, Pruefen und zurueck: RUNBOOK Paragraph 10bp.
-    abreise_beendet_uebersteuerung: bool = False
+    # * Zimmer 310 — Gast dreht am 03.12. auf 25, Abreise am 04.12., der
+    #   Widerruf greift ordentlich. Das **Geraet** steht bis zum 10.12. auf
+    #   25,0, auch im freien Zimmer.
+    # * Ventilstunden in freien Zimmern nach Abreise, sieben Tage:
+    #   889 Stunden ohne Uebersteuerung gegen 52 mit einer. Die
+    #   Uebersteuerung ist also nicht die Hauptursache — aber sie ist der
+    #   Teil, der sich mit einem Schalter beheben laesst.
+    #
+    # **Gemeinsam mit dem S1-Fix und nicht davor.** Solange die Engine
+    # keine Sollwerte sendet, aendert dieser Schalter nichts: er beendet
+    # die Uebersteuerung, und danach muesste ein Befehl hinausgehen. Er
+    # eingeschaltet und die Engine stumm waere eine Aenderung ohne Wirkung
+    # — und bei der naechsten Durchsicht ein Schalter, von dem jemand
+    # annimmt, er sei geprueft (Paragraph 5.77).
+    #
+    # Weg zum Pruefen und zurueck: RUNBOOK Paragraph 10bp.
+    abreise_beendet_uebersteuerung: bool = True
 
     # --- Entprellen der Sollwert-Befehle (Sprint 25 T1, 27.11.2026) ---
     #
@@ -589,6 +603,103 @@ class Settings(BaseSettings):
     # Der Boost umgeht das Fenster unabhaengig von diesem Wert
     # (``services/entprellen``, Vorgabe des Betreibers vom 05.11.2026).
     sollwert_entprell_s: int = 60
+    #
+    # **Nachtrag 10.12.2026, und er ist der Grund fuer diesen Absatz.**
+    # Zwischen dem 28.11. und dem 10.12.2026 hat dieses Fenster die Anlage
+    # stillgelegt: der Merker in Redis wurde geschrieben und nie
+    # wiedergefunden (``services/entprellen._lies``), es fing bei jedem
+    # Tick von vorn an und lief nie ab. Hausweit kein Sollwert, zwoelf
+    # Tage, von keinem Melder bemerkt.
+    #
+    # **Hier steht keine zweite Bremse dagegen**, und das war eine
+    # Entscheidung gegen den ersten Entwurf. Der sah vor: liegt der letzte
+    # erfolgreich gesendete Befehl laenger zurueck als eine Grenze, wird
+    # nicht mehr gesammelt. Das klingt wie ein Gurt und ist keiner --
+    # „lange kein Befehl" ist im gesunden Betrieb der **Normalfall**, denn
+    # ein Geraet bekommt nur bei einer Aenderung einen. Die Grenze haette
+    # also bei der ersten Aenderung nach jeder Ruhephase gegriffen, das
+    # Sammeln uebergangen und aus „20, dann 25 in hundert Sekunden" wieder
+    # zwei Downlinks gemacht -- genau den Schaden, gegen den dieses
+    # Fenster gebaut wurde (Paragraph 0 S4). Verworfen nach Paragraph 0 S6:
+    # wer einen Spezialpfad will, muss zeigen, dass die einfachere
+    # Variante nicht reicht, und hier war der Spezialpfad schaedlich.
+    #
+    # Was stattdessen schuetzt, sind drei Dinge ohne Eingriff in den
+    # Befehlspfad: der behobene Schluessel-Fehler, Test-Doppelgaenger, die
+    # wie der echte Client in ``bytes`` antworten (``tests/
+    # test_s1_entprellen_sperrt_dauerhaft.py``), und ein Waechter auf die
+    # **Wirkung** statt auf die Mechanik (``services/engine_waechter``,
+    # Paragraph 5.76). Der Waechter meldet; gehandelt wird von Hand.
+
+    # --- Waechter: die Engine schweigt (S1, 10.12.2026) -------------------
+    #
+    # Der Vorfall, der diesen Waechter noetig gemacht hat, dauerte zwoelf
+    # Tage und wurde nicht durch einen Melder gefunden, sondern weil der
+    # Betreiber die Zimmertemperaturen nachgerechnet hat. Jeder vorhandene
+    # Melder stand dabei auf gruen: der Takt lief, die Geraete funkten, die
+    # Offline-Achse war ``healthy``. Keiner von ihnen fragte, ob **Befehle
+    # hinausgehen** (``services/engine_waechter``, Paragraph 5.76).
+    #
+    # Ab welcher Abweichung das ein Befund ist. Ein Grad, weil die
+    # Engine in ganzen Grad sendet und ein Vicki in halben meldet: unter
+    # einem Grad ist der Unterschied Rundung, darueber ist er eine
+    # Entscheidung, die nicht angekommen ist.
+    engine_waechter_grenze_k: Decimal = Decimal("1.0")
+
+    # Hausweit: so lange kein Engine-Befehl, obwohl mindestens ein Geraet
+    # abweicht. Zwei Stunden, weil eine Nachtabsenkung oder ein Check-out
+    # im Haus **spaetestens** stuendlich einen Wechsel erzeugt — zwei
+    # Stunden Stille bei gleichzeitiger Abweichung ist kein ruhiger
+    # Betrieb, sondern ein verstopfter Pfad.
+    engine_waechter_hausweit_min: int = 120
+
+    # Je Geraet: so lange ohne Befehl, dass es kein Sammeln mehr ist.
+    # Sechs Stunden ist bewusst weiter als die hausweite Frist — ein
+    # einzelnes Geraet kann legitim lange keinen Befehl brauchen, wenn sein
+    # Soll sich nicht aendert. Weicht es dabei ab, ist die Frage nicht
+    # „warum kein Befehl", sondern „warum nimmt es den letzten nicht an",
+    # und auf die antwortet erst die Dauer.
+    engine_waechter_geraet_min: int = 360
+
+    # Sperre fuer die hausweite Mail. 6 Stunden: der Befund aendert sich
+    # nicht von selbst, und er braucht einen Handgriff, nicht eine
+    # Erinnerung je Takt. Die 180-Minuten-Regel der Ausfall-Mails
+    # (``device_silent``) ist davon **unberuehrt** — eigener Marke, eigene
+    # Sperre, eigene Frage.
+    engine_waechter_mail_sperre_stunden: int = 6
+
+    # --- Ab wann die Steuerung wirklich gesteuert hat ---------------------
+    #
+    # **Dieses Datum ist eine Aussage ueber die Datenqualitaet, nicht ueber
+    # ein Programm.** Vom 28.11. bis zum 10.12.2026 hat die Engine hausweit
+    # keinen Sollwert gesendet. Die Zimmer haben in dieser Zeit nach dem
+    # Wert geheizt, der zuletzt im Geraet stand — nicht nach dem geplanten.
+    #
+    # Jede Auffaelligkeit, die ueber diesen Zeitraum rechnet, beschreibt
+    # damit eine Anlage, die nicht gesteuert wurde. Die Befunde sind
+    # **richtig gerechnet** und trotzdem irrefuehrend: „zu frueh
+    # vorgeheizt" heisst dann nicht, dass die Vorheizzeit zu lang ist,
+    # sondern dass das Zimmer nie abgekuehlt ist. Wer daraufhin die
+    # Vorheizzeit kuerzt, stellt etwas nach, was nicht verstellt war.
+    #
+    # Die Oberflaeche nennt das Datum deshalb im Hinweis, und Regel 7
+    # schweigt, bis das Fenster vollstaendig dahinter liegt.
+    #
+    # **Auf den Tag des Ausrollens stellen**, wenn der nicht der 10.12. ist
+    # — es ist der Tag, an dem wieder gesendet wurde, nicht der Tag des
+    # Commits.
+    steuerung_aktiv_ab: date = date(2026, 12, 10)
+
+    # Wie lange Regel 7 nach diesem Datum noch schweigt.
+    #
+    # **14 und nicht 7**, weil das Analysefenster selbst sieben Tage ist:
+    # mit sieben waere der erste Befund nach dem Fix aus einem Fenster
+    # gerechnet, das noch zur Haelfte in der stillen Zeit liegt. 14 Tage
+    # heisst, dass das erste Urteil auf zwei vollstaendigen Fenstern
+    # gesteuerter Anlage steht.
+    #
+    # 0 schaltet das Schweigen ab.
+    regel7_stumm_tage: int = 14
 
     # Obergrenze der Verdopplung der Bestaetigungsfrist.
     #

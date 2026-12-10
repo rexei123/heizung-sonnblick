@@ -69,7 +69,6 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import cast
 
 import redis
 
@@ -136,11 +135,12 @@ def pruefe(dev_eui: str, setpoint_c: int, *, fenster_s: int) -> Urteil:
     jetzt = int(time.time())
     try:
         client = redis_client.get_redis_client()
-        # ``cast``: die Stubs von redis-py geben fuer den
-        # synchronen Client ``Awaitable | dict`` zurueck. Der
-        # Client hier ist synchron (``redis.Redis``), wie in
-        # ``engine_abgleich``.
-        roh = cast("dict[str, str]", client.hgetall(_key(dev_eui)))
+        # **Der Rueckgabewert ist ``dict[bytes, bytes]``**, und das ist der
+        # Kern des Vorfalls vom 10.12.2026 (siehe ``_lies``). Hier stand
+        # bis dahin ein ``cast("dict[str, str]", ...)``: eine Zusicherung an
+        # mypy, die zur Laufzeit nicht galt. Der ``cast`` ist weg, weil er
+        # genau die Frage beantwortet hat, die offen war.
+        roh = _lies(client.hgetall(_key(dev_eui)))
     except redis.RedisError:
         logger.warning(
             "entprellen.pruefe: Redis nicht erreichbar fuer %s — es wird "
@@ -151,7 +151,7 @@ def pruefe(dev_eui: str, setpoint_c: int, *, fenster_s: int) -> Urteil:
         )
         return Urteil(senden=True, grund="entprellen_ohne_redis")
 
-    seit = _zu_int(roh.get("seit") if roh else None)
+    seit = _zu_int(roh.get("seit"))
     if seit is None:
         _merke(dev_eui, setpoint_c=setpoint_c, seit=jetzt)
         return Urteil(senden=False, grund=f"entprellt_gesammelt fenster={fenster_s}s", alter_s=0)
@@ -204,6 +204,53 @@ def _merke(dev_eui: str, *, setpoint_c: int, seit: int) -> None:
         client.expire(_key(dev_eui), _MERKER_TTL_S)
     except redis.RedisError:
         logger.warning("entprellen._merke: Redis nicht erreichbar fuer %s", dev_eui, exc_info=True)
+
+
+def _lies(roh: object) -> dict[str, str]:
+    """Macht aus der Antwort von ``HGETALL`` einen lesbaren Wortschatz.
+
+    **Der Vorfall vom 10.12.2026, und er hat die Anlage zwoelf Tage lang
+    stillgelegt.** ``redis_client.get_redis_client`` baut den Client ohne
+    ``decode_responses``; ``hgetall`` liefert damit ``dict[bytes, bytes]``.
+    Die erste Fassung dieses Moduls hat den Merker mit ``roh.get("seit")``
+    gesucht — einen ``str``-Schluessel in einem Wortschatz aus ``bytes``.
+    Das Ergebnis war **immer** ``None``, also „es gibt keinen Merker",
+    also „sammeln". Bei **jedem** Tick, fuer **jedes** Geraet.
+
+    Das Fenster hat sich nie geoeffnet. Zwischen dem 28.11. und dem
+    10.12.2026 hat die Engine im ganzen Haus keinen Sollwert mehr
+    gesendet; 69 Geraete in 39 Zimmern standen zuletzt mehr als ein Grad
+    neben ihrem Soll.
+
+    **Warum es niemand gesehen hat.** Der Doppelgaenger in
+    ``test_sprint25_entprellen.py`` antwortete in ``str``. Der Test prueft
+    seither eine Lage, die es im Betrieb nicht gibt (Paragraph 5.55). Die
+    Reproduktion mit einem Doppelgaenger, der in ``bytes`` antwortet,
+    steht in ``test_s1_entprellen_sperrt_dauerhaft.py``.
+
+    **Warum hier und nicht im Client.** ``decode_responses=True`` an
+    ``redis_client`` zu haengen waere eine Zeile und wuerde die Rueckgabe
+    von ``engine_lock``, ``alert_throttle``, ``resync_flag``,
+    ``engine_abgleich`` und dem Zaehler im Subscriber **gleichzeitig**
+    umstellen. Die lesen heute alle ``bytes`` und kommen damit zurecht;
+    eine Umstellung waere ein Eingriff in fuenf Pfade, um einen zu
+    reparieren (Paragraph 0 S6). Sie bleibt als Aufraeumarbeit richtig —
+    aber nicht in dem PR, der die Anlage wieder zum Senden bringt.
+    """
+    if not isinstance(roh, dict):
+        # Ein Stub oder ein Doppelgaenger, der etwas anderes liefert. Wie
+        # „kein Merker" behandeln statt den Tick abzubrechen.
+        return {}
+    ergebnis: dict[str, str] = {}
+    for schluessel, wert in roh.items():
+        name = (
+            schluessel.decode("utf-8", errors="replace")
+            if isinstance(schluessel, bytes)
+            else str(schluessel)
+        )
+        inhalt = wert.decode("utf-8", errors="replace") if isinstance(wert, bytes) else str(wert)
+        ergebnis[name] = inhalt
+    return ergebnis
 
 
 def _zu_int(wert: object) -> int | None:
