@@ -226,3 +226,39 @@ SELECT count(*) AS geraete_ohne_abgleich,
           AND m.revoked_at IS NULL
           AND m.expires_at > now()
           AND (m.heating_zone_id IS NULL OR m.heating_zone_id = hz.id));
+
+\echo
+\echo ===== 4  Zimmer 103: warum steht das Ventil offen, obwohl es zu warm ist =====
+-- Der Nebenbefund. In Betriebsart ``01`` (Automatik, Vorgabe ab f.w. 3.5)
+-- regelt der Vicki selbst gegen seinen Sollwert: Ist ueber Soll heisst
+-- Ventil zu. Steht es trotzdem offen, kommen drei Ursachen in Frage, und
+-- zwei davon stehen in den Messwerten:
+--   * ``calibration_failed`` -- der Motor hat den Ventilsitz nie gefunden.
+--     Dann ist auch die Prozentzahl bedeutungslos: sie wird aus
+--     ``motorPosition`` und ``motorRange`` gerechnet (Codec Zeile 219),
+--     und ein falscher ``motorRange`` macht daraus eine Zufallszahl.
+--   * ``broken_sensor`` -- der Temperaturfuehler meldet Unsinn.
+--   * Betriebsart ``00`` (Handsteuerung, Vorgabe bis f.w. 3.4): der Server
+--     muesste die Motorstellung selbst vorgeben, und er tut es nicht.
+--     **Diese Groesse steht in keinem Uplink.** Sie ist nur ueber ein
+--     ``0x18`` abzufragen -- ein Funkbefehl, und der braucht Freigabe.
+WITH zone AS (SELECT coalesce(max(timezone), 'Europe/Vienna') AS tz FROM global_config)
+SELECT time_bucket('6 hours', s.time) AT TIME ZONE (SELECT tz FROM zone) AS fenster_ort,
+       d.dev_eui,
+       d.firmware_version,
+       round(avg(s.temperature)::numeric, 1)    AS ist,
+       round(avg(s.setpoint)::numeric, 1)       AS geraet_soll,
+       round(avg(s.valve_position)::numeric)    AS ventil_pct,
+       bool_or(s.calibration_failed)            AS kalibrierung_fehlgeschlagen,
+       bool_or(s.broken_sensor)                 AS fuehler_defekt,
+       bool_or(s.child_lock)                    AS kindersicherung,
+       bool_or(s.open_window)                   AS fenster_erkannt,
+       count(*)                                 AS messwerte
+  FROM sensor_reading s
+  JOIN device d        ON d.id  = s.device_id AND d.kind = 'thermostat'
+  JOIN heating_zone hz ON hz.id = d.heating_zone_id
+  JOIN room r          ON r.id  = hz.room_id
+ WHERE r.number = '103'
+   AND s.time > now() - interval '7 days'
+ GROUP BY 1, d.dev_eui, d.firmware_version
+ ORDER BY 1;
