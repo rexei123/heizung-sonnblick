@@ -3,6 +3,38 @@ import { expect, test } from "./fixtures";
 /**
  * Sprint 9.16 T10 — Warn-Banner auf /einstellungen/temperaturen-zeiten,
  * wenn ``summer_mode`` global aktiv ist.
+ *
+ * **Auf den geladenen Stand warten, nicht auf den Lade-Platzhalter
+ * (08.12.2026).** Hier stand als erste Zusicherung „Inhalt der Page muss
+ * da sein", und zwar die Überschrift `Temperaturen & Zeiten`. Die steht
+ * aber **nur** im Lade- und im Fehlerzweig der Seite
+ * (`einstellungen/temperaturen-zeiten/page.tsx`); sobald die Daten da
+ * sind, heißt die H1 `Hausstandard — gilt nur, …`.
+ *
+ * Gemessen: der Platzhalter ist etwa 100 bis 170 ms nach `goto` zu sehen
+ * und beim nächsten Abtasten schon weg, die geladene Überschrift kommt
+ * bei 170 bis 200 ms. Das Fenster liegt unter der Auflösung von zwei
+ * `count()`-Abfragen — ein paar Dutzend Millisekunden.
+ *
+ * **Zwei Folgen, und die zweite ist die schlimmere:**
+ *
+ * 1. Der Test ist einmal in einem vollen Lauf gefallen, weil die erste
+ *    Abfrage das Fenster verpasste (`<element(s) not found>` nach fünf
+ *    Sekunden). Das sah nach „Seite zu langsam" aus und war das
+ *    Gegenteil: die Seite war **fertig**.
+ * 2. Solange der Lade-Platzhalter stand, war auch die eigentliche
+ *    Zusicherung — „kein Banner" — bedeutungslos: der Banner **kann**
+ *    dort noch nicht stehen. Mit künstlich aktivem Sommermodus bestand
+ *    der Test deshalb in 3 von 10 Läufen, obwohl der Banner erscheinen
+ *    musste (Paragraph 5.55).
+ *
+ * Geprüft wird jetzt zuerst die **geladene** Überschrift. Erst danach ist
+ * die Aussage „kein Banner" eine Aussage über die geladene Seite.
+ *
+ * **Der Schwestertest braucht das nicht:** er wartet auf den Banner, und
+ * der steht erst im geladenen Zweig — die Zusicherung synchronisiert
+ * sich selbst. Eine Zusicherung auf ein **Fehlen** tut das nie, und das
+ * ist der Unterschied, der hier zählt.
  */
 
 const RULE_CONFIG = {
@@ -94,9 +126,11 @@ test.describe("Sprint 9.16 Warn-Banner Temperaturen+Zeiten", () => {
 
     await page.goto("/einstellungen/temperaturen-zeiten");
 
-    // Inhalt der Page muss da sein
+    // Der geladene Stand, nicht der Lade-Platzhalter (Modulkopf): diese
+    // Überschrift kommt erst mit den Daten. Vorher wäre „kein Banner"
+    // keine Aussage, denn der Banner kann noch nicht da sein.
     await expect(
-      page.getByRole("heading", { level: 1, name: "Temperaturen & Zeiten" }),
+      page.getByRole("heading", { level: 1, name: /^Hausstandard/ }),
     ).toBeVisible();
     // Kein Sommermodus-Banner
     await expect(page.getByText("Sommermodus aktiv.")).toHaveCount(0);
