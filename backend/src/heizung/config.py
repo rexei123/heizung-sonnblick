@@ -545,6 +545,29 @@ class Settings(BaseSettings):
     # jedem Tick angefunkt, und jeder Downlink ist Sendezeit (§0 S4).
     relay_max_versuche: int = 3
 
+    # --- Abreise beendet die Uebersteuerung (09.12.2026) ------------------
+    #
+    # Die beiden Abreise-Haken am Belegungsabgleich greifen heute nur beim
+    # Uebergang ``OCCUPIED -> VACANT``. Den gibt es nur, wenn fuer das
+    # Zimmer **keine** weitere Buchung vorliegt; liegt eine vor, lautet der
+    # abgeleitete Status ``RESERVED``, und eine Gast-Uebersteuerung
+    # ueberlebt die Abreise bis zu 24 Stunden. Im belegten Haus ist das der
+    # Normalfall -- die Anreise desselben Tages um 14:00 eingeschlossen.
+    #
+    # Steht dieser Schalter auf ``true``, greifen beide Haken auch bei
+    # ``OCCUPIED -> RESERVED``. Die Frage selbst steht in
+    # ``services/abreise.ist_abreise`` und nur dort.
+    #
+    # **Vorgabe ``false``, und das ist keine Unentschlossenheit.** Es ist
+    # eine Aenderung am Befehlspfad zum Geraet in einem belegten Haus: sie
+    # wird eingeschaltet, nachdem die Abfrage aus
+    # ``docs/sql/2026-12-09-anreise-abreise-befund.sql`` den Fall an den
+    # echten Daten belegt hat, nicht vorher. Mit ``false`` verhaelt sich
+    # das System buchstaeblich wie vorher.
+    #
+    # Weg zum Einschalten, Pruefen und zurueck: RUNBOOK Paragraph 10bp.
+    abreise_beendet_uebersteuerung: bool = False
+
     # --- Entprellen der Sollwert-Befehle (Sprint 25 T1, 27.11.2026) ---
     #
     # Je Geraet wird die erste Sollwert-Aenderung **gesammelt** statt

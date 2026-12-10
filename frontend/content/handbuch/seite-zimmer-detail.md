@@ -3,7 +3,7 @@ titel: Ein Zimmer im Detail
 kategorie: Die Seiten
 stichworte: Stammdaten, Heizzonen, Geräte, Verlauf, Engine, Übersteuerung, Betriebszeit, Tagesplan, Zeitfenster, Temperatur ändern, Zimmer löschen
 rollen: alle
-stand: 2026-11-27
+stand: 2026-12-09
 route: /zimmer/[id]
 ---
 
@@ -118,7 +118,7 @@ Beim Sperren wird gefragt, **wie lange**:
 
 | Form | Gilt | Wann richtig |
 |---|---|---|
-| Bis Check-out | endet mit der Abreise von selbst | der Regelfall: es geht um **diesen** Gast |
+| Bis Check-out | endet mit der Abreise von selbst, solange danach nichts gebucht ist | der Regelfall: es geht um **diesen** Gast |
 | Dauerhaft | bleibt, bis jemand sie aufhebt | das Zimmer selbst soll kein bedienbares Rad haben |
 
 **Warum die Frage gestellt wird.** Eine dauerhafte Sperre, die niemand
@@ -127,6 +127,19 @@ passiert, und an der Rezeption gibt es keine Erklärung dafür — die
 Ursache ist eine Entscheidung von vorletzter Woche. „Bis Check-out"
 nimmt diese Sorge weg; der Belegungsabgleich löst die Sperre mit der
 Abreise.
+
+**Eine Einschränkung, die man kennen muss (Stand 09.12.2026).** Der
+Abgleich löst die Sperre heute nur, wenn das Zimmer nach der Abreise
+auch wirklich auf **„frei"** wechselt. Steht für dasselbe Zimmer schon
+die nächste Buchung — am selben Tag der Normalfall —, lautet der Status
+„reserviert", und die Sperre **bleibt stehen**. Dann trifft sie doch den
+nächsten Gast, genau wie bei der dauerhaften Form.
+
+Bis das behoben ist, gilt der Handgriff: wer eine Sperre „bis Check-out"
+setzt und das Zimmer am Abreisetag wieder vergeben ist, hebt sie **von
+Hand** auf. Die Zeile unter dem Knopf sagt, ob sie noch steht. Dasselbe
+gilt für eine laufende Wunschtemperatur — siehe „Abreise verschiebt
+sich".
 
 Ist gesperrt, steht unter dem Knopf, **welche Form** gilt. Das ist die
 Zeile, die sagt, ob sich jemand später darum kümmern muss.
