@@ -198,6 +198,22 @@ def befunde(lage: Datenlage, lesart: Lesart) -> list[Befund]:
     for d in sammle(lage, richtung=lesart.richtung, gegen=lesart.gegen, tageszeit=lesart.tageszeit):
         if d.anteil_pct is None or d.anteil_pct < settings.drehung_zimmer_anteil_pct:
             continue
+        # Kein Befund ohne deutliche Richtung — seit dem 09.12.2026.
+        #
+        # Bis dahin blieb der Befund sichtbar und nur der Vorschlag
+        # entfiel („Kein Vorschlag: es wird in beide Richtungen
+        # gedreht"). Gemessen auf dem Produktivstand waren das zwei von
+        # vier Drehungs-Karten, und beide sagten dem Betreiber: hier ist
+        # etwas, aber es ist nichts zu tun. Eine Karte, die man nur
+        # wegklicken kann, ist keine Auffaelligkeit — sie ist die
+        # Beschreibung verschiedener Gaeste.
+        #
+        # Die Schwelle ist dieselbe wie vorher fuer den Vorschlag
+        # (``auffaellig_richtung_dominanz_pct``, Vorgabe 70): dass eine
+        # Mehrheit in eine Richtung dreht, ist genau die Bedingung, unter
+        # der der Sollwert falsch sein **kann**.
+        if d.dominanz_pct is None or d.dominanz_pct < settings.auffaellig_richtung_dominanz_pct:
+            continue
         name = gruppenname(GRUPPIERUNG, d.gruppe)
         alt = soll_der_gruppe(d.zimmer, nachts=lesart.nachts)
         neu = (
@@ -247,13 +263,16 @@ def _vorschlag(
     neu: Decimal | None,
     dominanz: int | None,
 ) -> Vorschlag:
-    """Ein Wertepaar nur, wenn eine Richtung deutlich ueberwiegt.
+    """Was zu verstellen waere, mit Wertepaar wo es eines gibt.
 
-    Drehen in einer Gruppe halb die Gaeste hoch und halb runter, ist der
-    Sollwert nicht falsch — die Gaeste sind verschieden. Eine Empfehlung
-    waere dann eine Zahl, die aussieht wie ein Befund (Paragraph 5.77).
-    Der **Befund** bleibt sichtbar; nur der Vorschlag entfaellt, und er
-    sagt warum.
+    **Die Dominanz wird hier nicht mehr geprueft.** Bis zum 09.12.2026
+    stand an dieser Stelle der Zweig „kein Vorschlag: es wird in beide
+    Richtungen gedreht". Seither entsteht in diesem Fall ueberhaupt kein
+    Befund (``befunde``), und der Zweig waere Code, der nie laeuft — und
+    damit eine Zusicherung, die niemand prueft (Paragraph 5.20).
+
+    ``dominanz`` bleibt als Argument, weil es in die Zahlen des Befunds
+    geht; hier entscheidet es nichts mehr.
     """
     ziel = f"{lesart.ziel} ({name})"
     # Gruppiert wird nach **Raumtyp** (``GRUPPIERUNG``), und dort stehen
@@ -266,17 +285,6 @@ def _vorschlag(
     # die Seite muesste eine Auswahl aus der Adresse lesen koennen — das
     # kann sie nicht, und eine Kennung, die niemand liest, ist eine
     # Zusicherung, die niemand haelt (Paragraph 5.77).
-    schwelle = get_settings().auffaellig_richtung_dominanz_pct
-    if dominanz is None or dominanz < schwelle:
-        return Vorschlag(
-            text=(
-                "Kein Vorschlag: es wird in beide Richtungen gedreht "
-                f"({dominanz or 0} Prozent in diese). Der Sollwert passt im "
-                "Mittel; die Gaeste sind verschieden."
-            ),
-            ziel=ziel,
-            ziel_art=ZielArt.RAUMTYPEN,
-        )
     richtungswort = "anheben" if lesart.vorzeichen > 0 else "senken"
     if alt is None or neu is None or neu == alt:
         return Vorschlag(

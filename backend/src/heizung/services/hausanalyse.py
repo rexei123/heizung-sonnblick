@@ -102,7 +102,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -133,8 +133,22 @@ class Haustag:
     zimmer_gesamt: int
     zimmer_belegt: int
     belegungsquote_pct: int | None
-    #: In ``INDEX_EINHEIT``. Siehe Modulkopf — **nie** kWh.
+    #: In ``INDEX_EINHEIT``. Siehe Modulkopf — **nie** kWh. Steht seit
+    #: dem 08.12.2026 **nicht mehr in der Oberflaeche**, nur noch in der
+    #: CSV: 464177 ist keine Zahl, mit der jemand etwas anfangen kann
+    #: (Befund des Betreibers). Die Oberflaeche zeigt
+    #: ``ventil_mittel_pct``.
     heizbedarf_index: Decimal | None
+    #: Mittlere Ventiloeffnung in Prozent — **zweistufig wie
+    #: ``innen_mittel_c``**: erst je Thermostat (``ventil_summe /
+    #: ventil_messungen``), innerhalb des Zimmers nach Zahl der
+    #: Ventil-Messwerte gewichtet, dann ungewichtet ueber die Zimmer.
+    #:
+    #: Dieselbe Grundmenge wie beim Innen-Mittel, und aus demselben
+    #: Grund: gemeint ist „wie weit ist das Ventil eines Zimmers offen",
+    #: nicht „wie weit ist ein Thermostat offen". Ein Zimmer mit drei
+    #: Heizkoerpern zoge sonst dreifach.
+    ventil_mittel_pct: Decimal | None
     komfortquote_pct: int | None
     absenkstunden_h: Decimal | None
     #: Aus ``relais_verlauf``; ``None`` heisst „der Zaehler sagt dazu
@@ -200,14 +214,23 @@ _INNEN_SQL = text("""
     ), je_zimmer AS (
         SELECT tag,
                room_id,
-               sum(temperatur_mittel * messungen) / nullif(sum(messungen), 0) AS innen
+               sum(temperatur_mittel * messungen) / nullif(sum(messungen), 0) AS innen,
+               sum(ventil_summe) / nullif(sum(ventil_messungen), 0) AS ventil
         FROM geraetetag
         WHERE room_id IS NOT NULL
         GROUP BY 1, 2
     ), innen_je_tag AS (
-        SELECT tag, avg(innen) AS innen
+        -- Ohne ``WHERE innen IS NOT NULL`` (08.12.2026), und das aendert
+        -- am Innen-Mittel **nichts**: ``avg`` uebergeht NULL ohnehin, die
+        -- Zeile wurde vorher nur eine Stufe frueher aussortiert. Noetig
+        -- ist es fuer ``ventil``: ein Zimmer kann eine Ventilstellung
+        -- gemeldet haben und keine Temperatur, und umgekehrt. Mit dem
+        -- alten Filter waere diese Zimmerzeile auch aus dem
+        -- Ventil-Mittel gefallen.
+        SELECT tag,
+               avg(innen) AS innen,
+               avg(ventil) AS ventil
         FROM je_zimmer
-        WHERE innen IS NOT NULL
         GROUP BY 1
     ), summen AS (
         SELECT tag,
@@ -219,6 +242,7 @@ _INNEN_SQL = text("""
     )
     SELECT s.tag,
            i.innen,
+           i.ventil,
            s.ventil_summe,
            s.ventil_messungen,
            s.messungen
@@ -377,6 +401,9 @@ async def lies_haustage(session: AsyncSession, *, ab: datetime, bis: datetime) -
                     (Decimal(int(ventil_summe)) * takt_h).quantize(Decimal("0.1"))
                     if ventil_summe is not None
                     else None
+                ),
+                ventil_mittel_pct=(
+                    _q1(i.ventil) if i is not None and i.ventil is not None else None
                 ),
                 komfortquote_pct=(
                     round(100 * int(k.komfort_erfuellt or 0) / komfort_gesamt)
@@ -546,6 +573,101 @@ def _ortstag(wert: datetime | date, zone: ZoneInfo) -> date:
     if isinstance(wert, datetime):
         return wert.astimezone(zone).date()
     return wert
+
+
+# ---------------------------------------------------------------------------
+# Heizbedarf ueber das ganze Fenster (08.12.2026)
+# ---------------------------------------------------------------------------
+#
+# Die Oberflaeche zeigt eine **Hauptzahl** je Unterreiter, und die ist
+# nicht das Mittel der Tageswerte: ein Mittel von Mitteln gewichtet jeden
+# Tag gleich, auch einen mit halbem Funk. Gerechnet wird deshalb ueber das
+# ganze Fenster in derselben Stufung wie der Tageswert — erst je
+# Thermostat, dann je Zimmer, dann ueber die Zimmer.
+#
+# **Warum eine zweite Abfrage und nicht ein Nachrechnen in Python.** Die
+# Stufung braucht die Summen je Geraet ueber das Fenster; die Tageszeilen
+# haben sie schon zu Tagesmitteln verdichtet. Wer aus ihnen zurueckrechnet,
+# braucht die Messwertzahl je Zimmer und Tag — also genau die Zeilen, die
+# diese Abfrage liefert, nur in Python nachgebaut (Paragraph 5.53).
+
+_HEIZBEDARF_SQL = text("""
+    WITH geraet AS (
+        SELECT d.id AS device_id,
+               hz.room_id,
+               sum(t.ventil_summe) AS ventil_summe,
+               sum(t.ventil_messungen) AS ventil_messungen
+        FROM tageswerte_geraet t
+        JOIN device d ON d.id = t.device_id
+        LEFT JOIN heating_zone hz ON hz.id = d.heating_zone_id
+        WHERE t.tag >= :ab AND t.tag < :bis
+          AND d.kind = 'thermostat'
+          AND d.retired_at IS NULL
+        GROUP BY 1, 2
+    ), je_zimmer AS (
+        SELECT room_id,
+               sum(ventil_summe) / nullif(sum(ventil_messungen), 0) AS ventil
+        FROM geraet
+        WHERE room_id IS NOT NULL
+        GROUP BY 1
+    )
+    SELECT (SELECT avg(ventil) FROM je_zimmer WHERE ventil IS NOT NULL) AS ventil,
+           (SELECT count(*) FROM je_zimmer WHERE ventil IS NOT NULL) AS zimmer_mit_daten,
+           (SELECT count(*) FROM geraet) AS thermostate,
+           (SELECT coalesce(sum(ventil_summe), 0) FROM geraet) AS ventil_summe,
+           (SELECT coalesce(sum(ventil_messungen), 0) FROM geraet) AS ventil_messungen
+""")
+
+
+@dataclass(frozen=True, slots=True)
+class Heizbedarf:
+    """Der Heizbedarf eines Fensters, in der Einheit der Oberflaeche."""
+
+    von: date
+    bis: date
+    #: **Die Hauptzahl**: mittlere Ventiloeffnung in Prozent, zweistufig
+    #: (siehe ``Haustag.ventil_mittel_pct``).
+    ventil_mittel_pct: Decimal | None
+    #: Die Rohzahl in ``INDEX_EINHEIT`` — ab 08.12.2026 nur noch fuer die
+    #: CSV. Sie ist eine Summe ueber Geraete und Zeit und waechst daher mit
+    #: der Zahl der Thermostate; als Zahl in einer Kachel hat sie keinen
+    #: Bezug (der Betreiber sah 464177).
+    ventilstunden_pct: Decimal | None
+    zimmer_mit_daten: int
+    thermostate: int
+    ventil_messwerte: int
+    #: ``ventil_messwerte * Takt``. Der Nenner der Hauptzahl, und die
+    #: Bruecke zur Rohzahl: ``ventilstunden_pct / thermostatstunden`` ist
+    #: das **flache** Mittel ueber alle Messwerte. Es steht hier, damit die
+    #: Umrechnung nachvollziehbar ist, und nicht, weil die Oberflaeche es
+    #: zeigt — die Hauptzahl ist die zweistufige.
+    gemessene_thermostatstunden: Decimal
+
+
+async def lies_heizbedarf(
+    session: AsyncSession,
+    *,
+    ab: datetime,
+    bis: datetime,
+) -> Heizbedarf:
+    """Der Heizbedarf eines Fensters. Ohne Zeilen: alles ``None`` bzw. 0."""
+    settings = get_settings()
+    takt_h = Decimal(settings.index_melde_intervall_min) / Decimal(60)
+    zeile = (await session.execute(_HEIZBEDARF_SQL, {"ab": ab, "bis": bis})).one()
+    messwerte = int(zeile.ventil_messungen or 0)
+    summe = zeile.ventil_summe
+    return Heizbedarf(
+        von=ab.date(),
+        bis=(bis - timedelta(days=1)).date(),
+        ventil_mittel_pct=_q1(zeile.ventil),
+        ventilstunden_pct=(
+            (Decimal(int(summe)) * takt_h).quantize(Decimal("0.1")) if summe is not None else None
+        ),
+        zimmer_mit_daten=int(zeile.zimmer_mit_daten or 0),
+        thermostate=int(zeile.thermostate or 0),
+        ventil_messwerte=messwerte,
+        gemessene_thermostatstunden=(Decimal(messwerte) * takt_h).quantize(Decimal("0.1")),
+    )
 
 
 def _q1(wert: Decimal | float | None) -> Decimal | None:

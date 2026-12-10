@@ -12,9 +12,13 @@
  * beim selben Wetter. Eine hier getippte Fußnote würde von der Zahl
  * weglaufen, sobald das Backend die Bedingung ändert (§5.77).
  *
- * **Heizbedarf je Zimmer, nicht als Summe.** Eine Etage mit zwanzig
- * Zimmern hätte sonst immer den höchsten Wert, und der Vergleich würde
- * die Größe der Gruppe messen statt ihren Verbrauch.
+ * **Heizbedarf als mittlere Ventilöffnung in Prozent** (08.12.2026).
+ * Vorher stand hier die Rohzahl „Ventilstunden-% je Zimmer". Sie war
+ * schon durch die Zimmerzahl geteilt — eine Etage mit zwanzig Zimmern
+ * hatte also nicht automatisch den höchsten Wert —, hing aber weiter an
+ * der Länge des Fensters: 26,6 % sind in sieben wie in dreißig Tagen
+ * dieselbe Aussage, 464177 Ventilstunden-% nicht. Die Rohzahl bleibt in
+ * der Antwort.
  *
  * **Drei Spalten für die Übersteuerungen, nicht zwei.** „Hoch", „runter"
  * und „ohne Richtung": war zum Zeitpunkt der Drehung kein Sollwert der
@@ -35,7 +39,9 @@ import {
   YAxis,
 } from "recharts";
 
+import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
 import { ChartContainer } from "@/components/patterns/chart-container";
+import { ventilProzent } from "@/components/patterns/heizbedarf-kachel";
 import { Button } from "@/components/ui/button";
 import {
   fetchVergleich,
@@ -66,7 +72,7 @@ export function AnalyseVergleich({
   gruppierung: Gruppierung;
   onGruppierungChange: (wert: Gruppierung) => void;
 }) {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "vergleich", bereich, gruppierung],
     queryFn: () => fetchVergleich(bereich, gruppierung),
   });
@@ -104,14 +110,12 @@ export function AnalyseVergleich({
       </header>
 
       {isLoading ? (
-        <div
-          className="bg-surface-alt mt-4 h-72 animate-pulse rounded"
-          aria-busy="true"
-        />
+        <AnalyseSkelett hoehe="h-72" />
       ) : isError || data === undefined ? (
-        <p role="alert" className="text-error mt-4 text-sm">
-          Der Vergleich ist nicht abrufbar.
-        </p>
+        <AnalyseFehler
+          gegenstand="Die Vergleichszahlen"
+          onWiederholen={() => void refetch()}
+        />
       ) : (
         <>
           {/* Der Satz steht über den Zahlen und nicht unter der Tabelle:
@@ -142,18 +146,22 @@ export function AnalyseVergleich({
 }
 
 /**
- * Heizbedarf je Zimmer als Balken, Innentemperatur als Linie.
+ * Ventilöffnung als Balken, Innentemperatur als Linie.
  *
  * Zwei Achsen, weil zwei Größen. Gruppen ohne Daten bleiben als Lücke
  * stehen und werden nicht übersprungen: dass eine Etage keine Messwerte
  * hat, ist die Auskunft, nach der jemand sucht.
+ *
+ * Die Prozent-Achse ist auf 0 bis 100 festgelegt (wie im Unterreiter
+ * Haus): bei einer Größe mit festem Dach sagt eine mitwachsende Achse
+ * mehr über die Achse als über die Etage.
  */
 function Diagramm({ daten }: { daten: Vergleich }) {
   const reihen = useMemo(
     () =>
       daten.gruppen.map((g) => ({
         label: g.bezeichnung,
-        index: g.heizbedarf_index_je_zimmer,
+        ventil: g.ventil_mittel_pct,
         innen: g.innen_mittel_c,
       })),
     [daten.gruppen],
@@ -173,7 +181,9 @@ function Diagramm({ daten }: { daten: Vergleich }) {
             stroke="var(--color-border)"
           />
           <YAxis
-            yAxisId="index"
+            yAxisId="ventil"
+            domain={[0, 100]}
+            unit=" %"
             width={60}
             tick={{ fill: "var(--color-text-tertiary)", fontSize: 12 }}
             stroke="var(--color-border)"
@@ -196,9 +206,9 @@ function Diagramm({ daten }: { daten: Vergleich }) {
           />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Bar
-            yAxisId="index"
-            dataKey="index"
-            name={`Heizbedarf je Zimmer (${daten.index_einheit})`}
+            yAxisId="ventil"
+            dataKey="ventil"
+            name="Ventilöffnung (%)"
             fill="var(--color-primary)"
             fillOpacity={0.55}
           />
@@ -241,7 +251,7 @@ function Gruppentabelle({ daten }: { daten: Vergleich }) {
               Innen (belegt)
             </th>
             <th scope="col" className="py-2 pr-3 font-medium">
-              Heizbedarf je Zimmer
+              Ventilöffnung
             </th>
             <th scope="col" className="py-2 pr-3 font-medium">
               Komfort
@@ -287,7 +297,17 @@ function Gruppenzeile({ gruppe }: { gruppe: Vergleichsgruppe }) {
         {zahl(gruppe.innen_mittel_c, 1, " °C")}
       </td>
       <td className="py-2 pr-3 tabular-nums">
-        {zahl(gruppe.heizbedarf_index_je_zimmer, 1)}
+        {ventilProzent(gruppe.ventil_mittel_pct)}
+        {gruppe.zimmer_mit_ventil > 0 &&
+        gruppe.zimmer_mit_ventil < gruppe.zimmer_mit_daten ? (
+          // Der Nenner weicht ab: ein Thermostat kann Temperatur melden
+          // und die Ventilstellung nicht. Ohne diesen Hinweis sähe die
+          // Zeile aus, als stünden alle Zimmer der Gruppe dahinter.
+          <span className="text-text-tertiary">
+            {" "}
+            ({gruppe.zimmer_mit_ventil} mit Ventildaten)
+          </span>
+        ) : null}
       </td>
       <td className="py-2 pr-3 tabular-nums">
         {prozent(gruppe.komfortquote_pct)}

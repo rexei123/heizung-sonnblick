@@ -18,12 +18,29 @@ ist, arbeiten nicht gegeneinander, sondern nacheinander.
 **Zwei Geraete, nicht „mindestens zwei".** Bei dreien wird das hoechste
 gegen das niedrigste gestellt; das ist dieselbe Frage, und der Befund
 nennt die beiden Etiketten.
+
+**Dieselbe Heizzone und derselbe Sollwert — seit dem 09.12.2026.** Bis
+dahin verglich die Regel alle Thermostate eines **Zimmers**. In einer
+Suite mit Bad sind das zwei Zonen mit zwei Sollwerten: das Bad steht
+hoeher, sein Ventil ist offen, das Zimmer ist warm und schliesst. Das
+ist kein Gegeneinander, sondern zwei richtig arbeitende Regelkreise.
+Gemeldet wurden so die Zimmer 215, 306 und 404 — alle drei Suiten mit
+Bad-Thermostat, alle drei kein Befund.
+
+Verglichen wird deshalb nur innerhalb **einer** Zone und nur in Stunden,
+in denen die Geraete denselben Sollwert gemeldet haben (bis auf
+``gegenlauf_soll_toleranz_k``). Die Toleranz ist nicht Bequemlichkeit:
+der Sollwert einer Stunde ist ein **Mittel** ueber die Meldungen dieser
+Stunde, und zwei Geraete melden nicht im Gleichschritt. Ein Vergleich
+auf Gleichheit wuerde jede Stunde verwerfen, in der die Steuerung den
+Wert verstellt hat — also genau die interessanten.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from decimal import Decimal
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage, Geraetestunde
@@ -37,20 +54,24 @@ def pruefe(lage: Datenlage) -> list[Befund]:
     settings = get_settings()
     befunde: list[Befund] = []
 
-    je_zimmer: dict[int, dict[datetime, list[Geraetestunde]]] = defaultdict(
+    # Je Zimmer, Zone und Stunde. Die Zone ist der Unterschied zur
+    # Fassung vom 05.12.2026 (siehe Modul-Docstring).
+    je_zimmer: dict[int, dict[tuple[int, datetime], list[Geraetestunde]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for g in lage.geraetestunden:
-        je_zimmer[g.room_id][g.stunde].append(g)
+        je_zimmer[g.room_id][(g.zone_id, g.stunde)].append(g)
 
     for zimmer in lage.zimmer:
         if zimmer.thermostate < 2:
+            # Billige Vorprüfung: hat das Zimmer nicht zwei Thermostate,
+            # kann keine seiner Zonen zwei haben.
             continue
-        stunden = je_zimmer.get(zimmer.room_id, {})
         gemeinsam = [
-            werte
-            for werte in stunden.values()
-            if len([w for w in werte if w.ventil_pct is not None]) >= 2
+            messbar
+            for werte in je_zimmer.get(zimmer.room_id, {}).values()
+            if len(messbar := [w for w in werte if w.ventil_pct is not None]) >= 2
+            and _ein_sollwert(messbar, settings.gegenlauf_soll_toleranz_k)
         ]
         if not gemeinsam:
             continue
@@ -74,7 +95,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     f"({anteil} Prozent) stand in Zimmer {zimmer.nummer} ein "
                     f"Thermostat mindestens {settings.gegenlauf_offen_pct} Prozent "
                     f"offen, waehrend ein anderes hoechstens "
-                    f"{settings.gegenlauf_zu_pct} Prozent offen war."
+                    f"{settings.gegenlauf_zu_pct} Prozent offen war — in derselben "
+                    "Heizzone und beim selben Sollwert."
                 ),
                 vorschlag=Vorschlag(
                     text=(
@@ -93,6 +115,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=anteil,
                 tage_in_folge=None,
                 betroffene=(zimmer.nummer,),
+                schwere=Decimal(anteil),
                 zahlen={
                     "stunden_gegen": str(len(gegen)),
                     "stunden_gemeinsam": str(len(gemeinsam)),
@@ -101,6 +124,21 @@ def pruefe(lage: Datenlage) -> list[Befund]:
             )
         )
     return befunde
+
+
+def _ein_sollwert(werte: list[Geraetestunde], toleranz: Decimal) -> bool:
+    """Ob alle Geraete dieser Stunde denselben Sollwert gemeldet haben.
+
+    Ein fehlender Sollwert laesst die Stunde ausfallen — **nicht** als
+    „gleich" durchgehen. „Nicht gemeldet" ist nicht „derselbe Wert", und
+    ein Gegenlauf-Befund auf einer unbekannten Grundlage waere eine
+    Behauptung (Paragraph 5.68).
+    """
+    solls = [w.soll_c for w in werte]
+    if any(s is None for s in solls):
+        return False
+    zahlen = [s for s in solls if s is not None]
+    return max(zahlen) - min(zahlen) <= toleranz
 
 
 REGEL = Regel(
