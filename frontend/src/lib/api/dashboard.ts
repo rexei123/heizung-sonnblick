@@ -54,6 +54,14 @@ const dashboardKpiSchema = z.object({
   platte_prozent: z.number(),
   platte_frei_gb: z.number(),
   platte_warnt: z.boolean(),
+  // S1 vom 10.12.2026: Geräte, die ohne Erklärung neben ihrem Soll
+  // stehen, und wie lange die Engine schon nichts gesendet hat.
+  // ``engine_warnt`` ist BACKEND-berechnet — die Fristen stehen in den
+  // Settings und werden hier nicht nachgebaut (§5.53).
+  engine_abweichende_geraete: z.number(),
+  engine_geraete_ohne_befehl: z.number(),
+  engine_stille_min: z.number().nullable(),
+  engine_warnt: z.boolean(),
 });
 
 export const dashboardApi = {

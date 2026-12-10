@@ -1257,6 +1257,37 @@ export interface DashboardKpi {
   platte_prozent: number;
   platte_frei_gb: number;
   platte_warnt: boolean;
+  /**
+   * S1 vom 10.12.2026 — Geräte, die ohne Erklärung neben ihrem Soll
+   * stehen. Vom 28.11. bis zum 10.12.2026 hat die Engine hausweit keinen
+   * Sollwert gesendet; 69 Geräte in 39 Zimmern wichen am Ende um mehr
+   * als ein Grad ab, und **keine** Kachel dieser Seite hat es gezeigt.
+   *
+   * Eigene Achse, kein Teil von „Geräte online" und auch nicht von
+   * „Befehle nicht angenommen": dort hat der Abgleich nach drei
+   * Versuchen aufgegeben, es wurde also gesendet. Hier wurde **nicht
+   * gesendet** (§5.73: zwei Fragen, zwei Achsen).
+   *
+   * Geräte mit laufender Übersteuerung, Kindersicherung oder gesperrter
+   * Gast-Übersteuerung sind nicht gezählt — dort ist „kein Befehl" der
+   * richtige Zustand.
+   */
+  engine_abweichende_geraete: number;
+  /** Davon die, bei denen die Geräte-Frist überschritten ist (Vorgabe 6 h). */
+  engine_geraete_ohne_befehl: number;
+  /**
+   * Alter des jüngsten Engine-Befehls im Haus, in Minuten. `null` heißt
+   * „es steht keiner in der Datenbank" — und das ist nicht 0.
+   */
+  engine_stille_min: number | null;
+  /**
+   * Ob die hausweite Frist überschritten ist. **Das** ist die Zahl, an
+   * der die Kachel rot wird — die Gerätezahl allein wäre es nicht, weil
+   * eine Abweichung kurz nach einem Sollwert-Wechsel normal ist. Die
+   * Fristen stehen in den Backend-Settings und werden hier **nicht**
+   * nachgerechnet (§5.53).
+   */
+  engine_warnt: boolean;
 }
 
 // ---------------------------------------------------------------------------

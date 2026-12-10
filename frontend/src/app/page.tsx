@@ -67,6 +67,11 @@ const CARD_META: { label: string; icon: string }[] = [
   { label: "Zimmer zu warm", icon: "local_fire_department" },
   // Sprint 25 T3
   { label: "Befehle nicht angenommen", icon: "sync_problem" },
+  // S1 vom 10.12.2026 — an derselben Stelle wie in ``buildCards``,
+  // also **vor** „Relais-Zone stumm". Dass diese Zeile hier fehlte, hat
+  // der Test ``kacheln-gleiche-hoehe`` gemeldet: 14 Karten beim Laden,
+  // 15 danach. Genau dafür ist er da.
+  { label: "Engine sendet nicht", icon: "cloud_off" },
   // 13.11.2026, auf beide Geräte erweitert am 14.11.2026
   { label: "Relais-Zone stumm", icon: "sensors_off" },
   // 14.11.2026
@@ -343,6 +348,51 @@ function buildCards(data: DashboardKpi): CardConfig[] {
       icon: "sync_problem",
       tone: ton(data.befehle_nicht_angenommen === 0, "warning-soft"),
       href: "/devices?zeige=befehle-abgelehnt",
+    },
+    {
+      // S1 vom 10.12.2026: steht ein Gerät neben seinem Soll, ohne dass
+      // es jemand so wollte — und wann ist zuletzt ein Befehl hinaus?
+      //
+      // **Warum diese Kachel existiert.** Vom 28.11. bis zum 10.12.2026
+      // hat die Engine im ganzen Haus keinen Sollwert gesendet. Am Ende
+      // standen 69 Geräte in 39 Zimmern mehr als ein Grad neben ihrem
+      // Soll. Gefunden hat es der Betreiber, indem er die
+      // Zimmertemperaturen nachgerechnet hat — **keine** Kachel dieser
+      // Seite zeigte etwas: „Geräte online" stand voll, „Letzte
+      // Auswertung" war aktuell, „Funk-Empfang" grün. Alle drei hatten
+      // recht; sie fragen nach Mechanik, und die war in Ordnung (§5.76).
+      //
+      // **Rot, nicht gelb.** Die Zimmer heizen nach dem Wert, der
+      // zuletzt im Gerät stand — bei einer Nachtabsenkung, die nicht
+      // ankommt, ist das zu warm, bei einem Check-in, der nicht ankommt,
+      // zu kalt. Zwölf Tage lang war es beides. Das ist kein
+      // Genauigkeitsproblem.
+      //
+      // **Die Zahl ist nicht die Warnung.** Rot wird die Kachel an
+      // `engine_warnt` — eine Abweichung unmittelbar nach einem
+      // Sollwert-Wechsel ist normal und wäre als Alarm wertlos (§5.79).
+      // Die Fristen stehen im Backend und werden hier nicht nachgebaut.
+      label: "Engine sendet nicht",
+      value: data.engine_abweichende_geraete,
+      icon: "cloud_off",
+      tone: ton(!data.engine_warnt, "danger-soft"),
+      // Die Zusatzzeile nennt die Stille, denn das ist die Größe, an der
+      // man erkennt, ob es gerade passiert oder schon lange läuft.
+      // `null` heißt „es steht kein Engine-Befehl in der Datenbank" —
+      // mit einer 0 wäre das als „gerade eben" beschrieben.
+      subValue: data.engine_warnt
+        ? data.engine_stille_min === null
+          ? "noch kein Befehl gesendet"
+          : `seit ${Math.floor(data.engine_stille_min / 60)} h kein Befehl`
+        : data.engine_abweichende_geraete > 0
+          ? "kurz nach einem Wechsel — normal"
+          : undefined,
+      // **Kein `href`.** Dieselbe Regel wie bei „Relais-Zone stumm":
+      // ein Ziel bekommt nur eine Kachel, auf deren Seite sich die Zahl
+      // auflöst. Welche Geräte betroffen sind, steht heute nirgends in
+      // der Oberfläche — die Liste kommt aus der Betriebsabfrage
+      // (`docs/sql/2026-12-10-geraete-soll-abweichung.sql`). Sobald es
+      // eine Ansicht dafür gibt, gehört sie hierher.
     },
     {
       // 13.11.2026: Zonen mit einem Relais in Betrieb, die keinen

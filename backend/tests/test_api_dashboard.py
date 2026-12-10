@@ -87,6 +87,12 @@ _EXPECTED_KEYS = {
     "platte_prozent",
     "platte_frei_gb",
     "platte_warnt",
+    # S1 vom 10.12.2026 — Kachel „Engine sendet nicht". Und auch diese
+    # vier Zeilen stehen hier, weil der Test rot war.
+    "engine_abweichende_geraete",
+    "engine_geraete_ohne_befehl",
+    "engine_stille_min",
+    "engine_warnt",
 }
 
 

@@ -85,6 +85,17 @@ SUBJECT_FUNK_HAUS = "haus"
 #: drosselte dort die **Audit-Zeile**; seit der Merker den Zustand traegt,
 #: braucht die Audit-Zeile keine Uhr mehr und die Sperre gilt der Mail.
 KIND_ABGLEICH_ERSCHOEPFT = "abgleich_erschoepft"
+#: S1 vom 10.12.2026. Gegenstand ist das **Haus**: die Aussage lautet „die
+#: Engine sendet nicht", und die gilt fuer alle Geraete auf einmal. Eine
+#: Sperre je Geraet waere hier falsch — beim Vorfall waren es 69, und 69
+#: Mails zur selben Ursache sind keine Warnung, sondern ein Grund, den
+#: Absender zu filtern (Paragraph 5.79).
+#:
+#: **Getrennt von** ``KIND_DEVICE_SILENT``: dort ist die Frage „funkt das
+#: Geraet", hier „nimmt es Befehle entgegen". Die 180-Minuten-Regel der
+#: Ausfall-Mails bleibt davon unberuehrt.
+KIND_ENGINE_STILLE = "engine_stille"
+SUBJECT_ENGINE_HAUS = "haus"
 
 # Gegenstand der Pin-Erinnerung ist der Zustand, nicht der SHA. Mit dem SHA
 # als Schluessel koennte ein Pin-Wechsel sofort eine zweite Mail ausloesen —
