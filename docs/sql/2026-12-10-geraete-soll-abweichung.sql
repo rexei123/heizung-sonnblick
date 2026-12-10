@@ -37,6 +37,22 @@ SET default_transaction_read_only = on;
 \timing off
 
 \echo
+\echo ===== 0  Hausweit: wie viele Geraete darf die Engine ueberhaupt ansteuern =====
+-- ``_get_zone_devices`` (engine_tasks.py:465) laesst genau die durch:
+-- ``health_state = 'healthy'``, nicht ``measure_only``, kein Relais, nicht
+-- ausgemustert, und mit einer Zone. Alles andere bekommt **nie** einen
+-- Sollwert -- ohne Eintrag im Trace und ohne Meldung.
+SELECT d.kind                              AS geraete_art,
+       d.health_state,
+       d.measure_only,
+       d.heating_zone_id IS NULL           AS ohne_zone,
+       count(*)                            AS anzahl
+  FROM device d
+ WHERE d.retired_at IS NULL
+ GROUP BY 1, 2, 3, 4
+ ORDER BY 1, 2, 3, 4;
+
+\echo
 \echo ===== 1  Zimmer 104: der Trace am 05.12. 20:00 und 08.12. 11:00 =====
 WITH zone AS (SELECT coalesce(max(timezone), 'Europe/Vienna') AS tz FROM global_config),
 r104 AS (SELECT id FROM room WHERE number = '104'),
