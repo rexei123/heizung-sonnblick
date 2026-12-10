@@ -21,6 +21,8 @@ warum das Feld drei Werte hat.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.config import get_settings
@@ -64,6 +66,12 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=zeile.anteil_limit_pct,
                 tage_in_folge=None,
                 betroffene=(zeile.zimmer,),
+                # ``None`` bleibt ``None``: ein fehlender Anteil ist keine
+                # Null, und eine Null waere in der Reihenfolge der
+                # Sammelkarte eine Aussage („am wenigsten schlimm").
+                schwere=(
+                    None if zeile.anteil_limit_pct is None else Decimal(zeile.anteil_limit_pct)
+                ),
                 zahlen={
                     "anteil_limit_pct": str(zeile.anteil_limit_pct),
                     "soll_anteil_pct": str(zeile.soll_anteil_am_limit_pct),

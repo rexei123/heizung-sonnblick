@@ -94,6 +94,20 @@ class Zimmer:
     hat_tagesplan: bool
     #: Zahl der in Betrieb befindlichen Thermostate.
     thermostate: int
+    #: Ob der Raumtyp **buchbar** ist (``room_type.is_bookable``).
+    #:
+    #: ``False`` sind die Allgemeinbereiche — Rezeption, Gang, Lager. Sie
+    #: stehen in der Zimmerliste, weil sie Thermostate haben, aber sie
+    #: haben **keinen Gast**: „frei" ist dort der Normalzustand und keine
+    #: Lage. Vier Regeln nehmen sie deshalb aus (``helfer.gaestezimmer``);
+    #: die uebrigen Regeln sehen sie weiter, denn ein Gang, der morgens
+    #: seinen Sollwert nicht erreicht, ist derselbe Vorlauf-Befund wie ein
+    #: Zimmer.
+    #:
+    #: Begruendet am 09.12.2026: „Rezeption" stand im Befund von Regel 10
+    #: („freies Zimmer zu warm"), und das ist kein Befund, sondern die
+    #: Rezeption.
+    buchbar: bool
 
     @property
     def gruppe_richtung(self) -> str | None:
@@ -138,9 +152,17 @@ class Geraetestunde:
 
     device_id: int
     room_id: int
+    #: Die Heizzone des Geraets. Zwei Thermostate verschiedener Zonen
+    #: regeln **nicht** gegeneinander, auch wenn sie im selben Zimmer
+    #: haengen: das Bad einer Suite ist eine eigene Zone mit eigenem
+    #: Sollwert (Befund vom 09.12.2026 zu 215, 306, 404).
+    zone_id: int
     stunde: datetime
     messwerte: int
     ventil_pct: int | None
+    #: Der Sollwert, den das Geraet in dieser Stunde gemeldet hat
+    #: (Mittel). ``None`` heisst „nicht gemeldet" — nicht „kein Soll".
+    soll_c: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,6 +302,7 @@ _ZIMMER_SQL = text("""
            rt.name AS raumtyp,
            rt.default_t_occupied AS soll_belegt,
            rt.default_t_vacant AS soll_frei,
+           rt.is_bookable AS buchbar,
            EXISTS (
                SELECT 1 FROM tagesplan_fenster tf WHERE tf.room_id = r.id
            ) AS hat_tagesplan,
@@ -335,8 +358,10 @@ _GERAETESTUNDEN_SQL = text("""
     SELECT time_bucket(INTERVAL '1 hour', sr.time, :tz) AS stunde,
            sr.device_id,
            r.id AS room_id,
+           hz.id AS zone_id,
            count(*) AS messwerte,
-           avg(sr.valve_position) AS ventil
+           avg(sr.valve_position) AS ventil,
+           avg(sr.setpoint) AS soll
     FROM sensor_reading sr
     JOIN device d ON d.id = sr.device_id
     JOIN heating_zone hz ON hz.id = d.heating_zone_id
@@ -344,7 +369,7 @@ _GERAETESTUNDEN_SQL = text("""
     WHERE sr.time >= :ab AND sr.time < :bis
       AND d.kind = 'thermostat'
       AND d.retired_at IS NULL
-    GROUP BY 1, 2, 3
+    GROUP BY 1, 2, 3, 4
     ORDER BY 3, 2, 1
 """)
 
@@ -398,6 +423,7 @@ async def lade_datenlage(session: AsyncSession, *, jetzt: datetime | None = None
             nacht_bis=nachtfenster.fuer(int(z.room_id), z.raumtyp_id)[1],
             hat_tagesplan=bool(z.hat_tagesplan),
             thermostate=int(z.thermostate or 0),
+            buchbar=bool(z.buchbar),
         )
         for z in (await session.execute(_ZIMMER_SQL)).all()
     ]
@@ -421,9 +447,11 @@ async def lade_datenlage(session: AsyncSession, *, jetzt: datetime | None = None
         Geraetestunde(
             device_id=int(g.device_id),
             room_id=int(g.room_id),
+            zone_id=int(g.zone_id),
             stunde=g.stunde,
             messwerte=int(g.messwerte or 0),
             ventil_pct=None if g.ventil is None else round(float(g.ventil)),
+            soll_c=_q1(g.soll),
         )
         for g in (await session.execute(_GERAETESTUNDEN_SQL, fenster)).all()
     ]

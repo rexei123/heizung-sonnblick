@@ -23,6 +23,8 @@ waere die Regel eine Liste aller Panels im Winter.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import anteil_pct
@@ -72,6 +74,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=anteil,
                 tage_in_folge=None,
                 betroffene=(zone.zimmer,),
+                schwere=Decimal(anteil),
                 zahlen={
                     "stunden_mit_heizwunsch": str(len(mit_wunsch)),
                     "anteil_ein_pct": str(anteil),

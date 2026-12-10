@@ -45,6 +45,21 @@ import {
   type Gruppierung,
 } from "@/lib/api/analyse";
 
+/**
+ * Der Seitenrahmen des Hauses — dieselbe Klasse wie `/dashboard`,
+ * `/devices` und `/einstellungen/temperaturen-zeiten` (08.12.2026).
+ *
+ * Hier stand nur `space-y-6`, und damit klebte der Inhalt des Reiters an
+ * der Seitenleiste: `AppShell` gibt dem `<main>` **kein** Innenpolster,
+ * jede Seite setzt es selbst. Eine Seite, die es vergisst, sieht aus wie
+ * ein Darstellungsfehler — und war einer (Befund des Betreibers).
+ *
+ * Als Konstante und nicht als getippte Klasse an zwei Stellen: der
+ * Rückfall der Suspense-Grenze braucht denselben Rahmen, sonst springt
+ * der Inhalt beim Erscheinen um das Polster nach innen.
+ */
+const SEITENRAHMEN = "p-6 max-w-content mx-auto";
+
 const UNTERREITER = [
   { wert: "haus", label: "Haus" },
   { wert: "wetter", label: "Wetter und Energie" },
@@ -56,10 +71,34 @@ const UNTERREITER = [
 export default function AnalysePage() {
   // `useSearchParams` braucht eine Suspense-Grenze (gleiche Form wie
   // `app/devices/page.tsx`).
+  //
+  // **Der Rückfall sagt, was er ist (08.12.2026).** Hier stand ein
+  // namenloser grauer Kasten. Bleibt die Grenze stehen — ein Bündel, das
+  // nicht lädt, ein Fehler beim Hydrieren —, dann mountet **keine**
+  // Unterreiter-Komponente, es geht **keine** Abfrage hinaus, und zu
+  // sehen ist ein graues Rechteck ohne Erklärung. Genau dieses Bild hat
+  // der Betreiber am 08.12.2026 gemeldet. Ein Rückfall, den man von
+  // einem Ladeskelett nicht unterscheiden kann, kostet die Diagnose
+  // (Paragraph 5.79).
   return (
-    <Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-surface-alt" />}>
+    <Suspense fallback={<AnalyseRueckfall />}>
       <AnalyseSeite />
     </Suspense>
+  );
+}
+
+function AnalyseRueckfall() {
+  return (
+    <div className={SEITENRAHMEN}>
+      <h1 className="text-text-primary text-2xl font-medium">Analyse</h1>
+      <p className="text-text-secondary mt-2 text-sm" role="status">
+        Analyse wird geladen …
+      </p>
+      <div
+        className="bg-surface-alt mt-4 h-64 animate-pulse rounded-lg"
+        aria-hidden
+      />
+    </div>
   );
 }
 
@@ -83,7 +122,7 @@ function AnalyseSeite() {
     UNTERREITER.find((u) => u.wert === params?.get("unterreiter"))?.wert ?? "haus";
 
   return (
-    <div className="space-y-6">
+    <div className={`${SEITENRAHMEN} space-y-6`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-text-primary text-2xl font-medium">Analyse</h1>

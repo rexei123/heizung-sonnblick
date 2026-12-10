@@ -9,6 +9,15 @@ bekommt zu wenig. Beides ist Installateurssache, keine Einstellung.
 gewesen sein; gezaehlt wird, an wie vielen Morgen die halbe Etage betroffen
 war, und wie viele davon aufeinanderfolgten.
 
+**Und erst ab ``etage_morgens_min_tage`` Morgen ein Befund — seit dem
+09.12.2026.** Bis dahin genuegte **ein** betroffener Morgen im Fenster.
+Gemeldet wurden damit das Erdgeschoss und die zweite Etage mit je einem
+Morgen von acht; das ist ein kalter Morgen und keine Etage, die morgens
+kalt ist. Der Satz der Regel lautet „eine Etage ist morgens kalt", und
+eine Etage, die an sieben von acht Morgen warm wird, ist das nicht. Die
+Zahl steht in der Konfiguration, weil sie eine Abwaegung ist: hoeher
+heisst spaeter merken, niedriger heisst oefter umsonst nachsehen.
+
 **Die letzte Stunde vor der Grenze.** „Soll bis 8 Uhr nicht erreicht"
 heisst: in der Stunde, die um 8 endet. Die Stunden davor duerfen kalt
 sein — das ist die Absenkung, und sie ist gewollt.
@@ -59,7 +68,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
             if (a := anteil_pct(len(kalt_je_tag[tag]), len(belegte))) is not None
             and a >= settings.etage_morgens_anteil_pct
         }
-        if not treffer:
+        if len(treffer) < settings.etage_morgens_min_tage:
             continue
         schlimmster = max(treffer, key=lambda t: len(treffer[t]))
         name = gruppenname("etage", etage)
@@ -100,6 +109,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 zahlen={
                     "morgen_mit_befund": str(len(treffer)),
                     "beobachtete_morgen": str(len(belegt_je_tag)),
+                    "morgen_noetig": str(settings.etage_morgens_min_tage),
                     "bis_uhr": str(settings.etage_morgens_bis_uhr),
                 },
             )

@@ -87,6 +87,7 @@ def zimmer(
     nacht: tuple[time, time] = (time(22, 0), time(6, 0)),
     hat_tagesplan: bool = False,
     thermostate: int = 1,
+    buchbar: bool = True,
 ) -> Zimmer:
     return Zimmer(
         room_id=room_id,
@@ -101,6 +102,10 @@ def zimmer(
         nacht_bis=nacht[1],
         hat_tagesplan=hat_tagesplan,
         thermostate=thermostate,
+        # Vorgabe ``True``: die meisten Raeume sind Zimmer. Ein
+        # Allgemeinbereich ist der Sonderfall und wird im Test gesagt —
+        # ``buchbar=False`` ist dann die eine Zeile, um die es geht.
+        buchbar=buchbar,
     )
 
 
@@ -176,13 +181,28 @@ def geraetestunde(
     *,
     ventil: int | None,
     messwerte: int = 6,
+    zone_id: int | None = None,
+    soll: str | None = "22.0",
 ) -> Geraetestunde:
+    """Eine Stunde eines Geraets.
+
+    ``zone_id`` ohne Angabe ist die ``room_id``: ein Zimmer, eine Zone —
+    der haeufige Fall. Regel 17 vergleicht nur innerhalb **einer** Zone,
+    und ein Test, der zwei Zonen braucht (Suite mit Bad), sagt es.
+
+    ``soll`` ist der Sollwert, den das Geraet in dieser Stunde gemeldet
+    hat. Vorgabe fuer alle Geraete derselbe — Regel 17 vergleicht nur
+    Stunden mit gleichem Soll, und zwei verschiedene Werte sind der
+    Sonderfall, den ein Test nennt.
+    """
     return Geraetestunde(
         device_id=device_id,
         room_id=room_id,
+        zone_id=room_id if zone_id is None else zone_id,
         stunde=zeitpunkt,
         messwerte=messwerte,
         ventil_pct=ventil,
+        soll_c=None if soll is None else Decimal(soll),
     )
 
 
@@ -332,6 +352,7 @@ def haustag(tag: date, *, index: str = "10.0", aussen: str = "2.0") -> hausanaly
         zimmer_belegt=5,
         belegungsquote_pct=50,
         heizbedarf_index=Decimal(index),
+        ventil_mittel_pct=None,
         komfortquote_pct=90,
         absenkstunden_h=Decimal("8.0"),
         panel_kwh=None,
