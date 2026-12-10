@@ -48,7 +48,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
             Befund(
                 regel=SCHLUESSEL,
                 schluessel=f"{SCHLUESSEL}:{zone.zone_id}",
-                titel=f"Panel {zone.zone_name} laeuft dauernd",
+                titel=f"Panel {zone.zone_name} läuft dauernd",
                 befund=(
                     f"In {zone.zimmer} ({zone.zone_name}) war das Panel in den "
                     f"{len(mit_wunsch)} Stunden mit Heizwunsch {anteil} Prozent der "
@@ -59,7 +59,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     text=(
                         "Zwei Wege, und es ist eine Entscheidung: Sollwert dieses "
                         "Raums senken, oder mehr Leistung einbauen. Ein Panel, das "
-                        "dauernd laeuft, wird durch keine Einstellung schneller."
+                        "dauernd läuft, wird durch keine Einstellung schneller."
                     ),
                     ziel=f"Zone {zone.zone_name}",
                     # Die Zone ist keine eigene Seite — die
@@ -103,7 +103,7 @@ def _anteil_mit_heizwunsch(zone: Zonenbericht) -> int | None:
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=19,
-    titel="Panel laeuft dauernd",
+    titel="Panel läuft dauernd",
     kategorie=Kategorie.TECHNIK,
     umfang=Umfang.GERAET,
     pruefe=pruefe,

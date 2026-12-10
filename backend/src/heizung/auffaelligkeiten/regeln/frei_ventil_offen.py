@@ -48,14 +48,14 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 titel=f"Zimmer {zimmer.nummer}: frei, aber das Ventil ist offen",
                 befund=(
                     f"Zimmer {zimmer.nummer} war unbelegt und das Ventil stand in "
-                    f"{len(offen)} Stunden ueber {settings.frei_ventil_pct} Prozent "
-                    f"offen, im Hoechstwert {hoechstes} Prozent. Das Zimmer hat "
-                    "aktiv geheizt, nicht nur Waerme behalten."
+                    f"{len(offen)} Stunden über {settings.frei_ventil_pct} Prozent "
+                    f"offen, im Höchstwert {hoechstes} Prozent. Das Zimmer hat "
+                    "aktiv geheizt, nicht nur Wärme behalten."
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        "Ursache klaeren: laeuft eine Uebersteuerung, steht das "
-                        "Zimmer als belegt in der Liste, oder schliesst das Ventil "
+                        "Ursache klären: läuft eine Übersteuerung, steht das "
+                        "Zimmer als belegt in der Liste, oder schließt das Ventil "
                         "mechanisch nicht. Die dritte Ursache sieht man am "
                         "Unterreiter Ventile."
                     ),

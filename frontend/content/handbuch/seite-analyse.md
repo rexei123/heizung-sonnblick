@@ -3,7 +3,7 @@ titel: Analyse
 kategorie: Die Seiten
 stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, Einstellung öffnen, sammelt Daten
 rollen: alle
-stand: 2026-12-09
+stand: 2026-12-10
 route: /analyse
 ---
 
@@ -288,9 +288,12 @@ Umschalter wären es Aussagen, die sich mit der Ansicht ändern. Das
 Fenster steht deshalb oben im Text der Seite. Die Knöpfe oben rechts
 bleiben sichtbar und wirken hier nicht.
 
-**Die Schranke steht über der Liste.** Eine Regel, die eine **Gruppe**
-betrifft, meldet erst ab einer Mindestzahl betroffener Zimmer oder einem
-Mindestanteil der Gruppe. Beides ist einstellbar, und die Seite liest es
+**Die Schranke steht hinter dem ⓘ über der Liste** (seit 10.12.2026).
+Ein Klick auf das Zeichen zeigt den Satz, ein zweiter nimmt ihn wieder
+weg. Vorher stand er als Absatz da und war zusammen mit dem Fenster und
+dem Rechenstand länger als die Liste darunter. Eine Regel, die eine
+**Gruppe** betrifft, meldet erst ab einer Mindestzahl betroffener Zimmer
+oder einem Mindestanteil der Gruppe. Beides ist einstellbar, und die Seite liest es
 aus der Einstellung. Für ein **einzelnes Zimmer**, ein **einzelnes Gerät**
 und für das **ganze Haus** gilt die Schranke nicht — sonst würde genau
 der Einzelfall verschwinden, um den es geht.
@@ -323,12 +326,27 @@ Vorschlag"; das war eine Zeile, die nichts zu tun gab.
 
 **„Sammelt Daten" ist nicht „alles in Ordnung".** Zwei Regeln brauchen
 eine Wetterreihe. Solange die zu kurz ist, stehen sie in einer eigenen
-Liste unten, mit der Zahl der vorhandenen und der nötigen Tage. Sie
+Liste unten — seit dem 10.12.2026 mit einer Zeile je Regel, die sagt,
+worauf gewartet wird: „wartet auf Wetterdaten: 5 von 14 Tagen". Sie
 werden nicht weggelassen — eine fehlende Regel sähe aus wie eine, die
 nichts gefunden hat.
 
-**Wegklicken blendet aus, es löscht nicht.** Das X an einer Zeile nimmt
-sie aus der Liste; der Knopf „Weggeklickte zeigen" holt sie zurück, und
+**In der Karte stehen keine Messfelder mehr** (seit 10.12.2026).
+Darunter standen Zeilen wie „faktor: 4.2" und „median vorlauf h: 8.00" —
+die Zwischenwerte, mit denen die Regel gerechnet hat. Was davon zählt,
+steht im Befundtext; die vollständigen Zahlen stehen weiterhin in der
+CSV-Ausgabe und in der Schnittstelle. In der **aufklappbaren
+Zimmerliste** einer Sammelkarte bleibt der Wert je Zimmer stehen: dort
+ist er die Antwort auf „welches Zimmer wie weit".
+
+**Zahlen sind deutsch geschrieben** (seit 10.12.2026): Komma statt
+Punkt, und keine Nachkommastelle, die nichts sagt. „8 Stunden" statt
+„8.00 Stunden", „0,85 Grad je Stunde", „das 4,2-fache".
+
+**Wegklicken blendet aus, es löscht nicht.** Das × **oben rechts** in
+der Karte nimmt sie aus der Liste (seit 10.12.2026 steht es dort, mit
+dem Hinweis „Wegklicken" beim Überfahren; vorher war es ein Knopf
+zwischen Befund und Vorschlag, also mitten im Satz); der Knopf „Weggeklickte zeigen" holt sie zurück, und
 dort nimmt „Zurückholen" das Wegklicken wieder auf. Wer wegklickt,
 klickt den **Zahlenstand** weg, den er gesehen hat: wächst der Fall
 deutlich, erscheint er von selbst wieder, und die Zeile sagt dann, seit
@@ -340,11 +358,15 @@ Befunds. Nachvollziehbar ist damit nicht nur, **dass** jemand geklickt
 hat, sondern **was** er weggeklickt hat.
 
 **Betroffene Zimmer sind Links** — in der aufklappbaren Liste einer
-Sammelkarte wie in der Zeile „Betrifft:" einer Gruppen-Regel —, wo die
-Antwort eine Kennung dazu hat:
+Sammelkarte wie in der Zeile „Betrifft (2 Zimmer):" einer Gruppen-Regel
+—, wo die Antwort eine Kennung dazu hat:
 die Anzeige bleibt die Zimmernummer („12a" bleibt „12a"), der Link führt
 auf die Zimmerseite. Fehlt die Kennung, steht die Nummer als Text —
-lieber kein Link als einer, der ins Leere führt. Bei der Haus-Regel zum
+lieber kein Link als einer, der ins Leere führt. Die Zahl in der
+Klammer ist die Länge **dieser Liste** und seit dem 10.12.2026 dort:
+vorher stand daneben die Grundmenge der Gruppe („8 von 11"), und wer
+nachzählte, fand acht Namen neben einer Elf. Wie viele Zimmer die Gruppe
+hat, sagt der Befundsatz. Bei der Haus-Regel zum
 Heizbedarf stehen an derselben Stelle **Tage** — die, die im Streubild
 des Unterreiters „Wetter und Energie" abgesetzt sind; die bekommen
 keinen Link.

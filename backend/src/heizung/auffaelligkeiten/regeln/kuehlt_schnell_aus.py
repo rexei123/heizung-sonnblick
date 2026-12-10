@@ -30,7 +30,7 @@ from typing import Final
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage, Zimmer
-from heizung.auffaelligkeiten.helfer import STUNDE, median
+from heizung.auffaelligkeiten.helfer import STUNDE, median, zahl
 from heizung.config import get_settings
 
 SCHLUESSEL = "kuehlt_schnell_aus"
@@ -65,17 +65,18 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 Befund(
                     regel=SCHLUESSEL,
                     schluessel=f"{SCHLUESSEL}:{z.room_id}",
-                    titel=f"Zimmer {z.nummer} kuehlt schnell aus",
+                    titel=f"Zimmer {z.nummer} kühlt schnell aus",
                     befund=(
                         f"Zimmer {z.nummer} verliert bei geschlossenem Ventil "
-                        f"{eigene} Grad je Stunde, die uebrigen Zimmer des Typs "
-                        f"{raumtyp} im Median {mitte} — das {faktor}-fache."
+                        f"{zahl(eigene, stellen=2)} Grad je Stunde, die übrigen "
+                        f"Zimmer des Typs {raumtyp} im Median "
+                        f"{zahl(mitte, stellen=2)} — das {zahl(faktor)}-fache."
                     ),
                     vorschlag=Vorschlag(
                         text=(
-                            "Fenster und Tuer pruefen (Dichtung, Schliessstellung), "
-                            "danach die Aussenwand. Den Sollwert anzuheben hilft "
-                            "nicht: die Waerme geht denselben Weg wieder hinaus."
+                            "Fenster und Tür prüfen (Dichtung, Schließstellung), "
+                            "danach die Außenwand. Den Sollwert anzuheben hilft "
+                            "nicht: die Wärme geht denselben Weg wieder hinaus."
                         ),
                         ziel=f"Zimmer {z.nummer}",
                         ziel_art=ZielArt.ZIMMER,
@@ -131,7 +132,7 @@ def _rate_k_je_h(lage: Datenlage, zimmer: Zimmer) -> Decimal | None:
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=13,
-    titel="Kuehlt schnell aus",
+    titel="Kühlt schnell aus",
     kategorie=Kategorie.TECHNIK,
     umfang=Umfang.ZIMMER,
     pruefe=pruefe,

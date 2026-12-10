@@ -29,7 +29,7 @@ SCHLUESSEL = "tags_hoch"
 
 LESART = _drehungen.Lesart(
     schluessel=SCHLUESSEL,
-    titel="Gaeste drehen tagsueber hoch",
+    titel="Gäste drehen tagsüber hoch",
     kategorie=Kategorie.KOMFORT,
     richtung=_drehungen.hoch,
     gegen=_drehungen.runter,

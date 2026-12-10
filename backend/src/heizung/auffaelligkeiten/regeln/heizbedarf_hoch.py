@@ -35,7 +35,7 @@ from decimal import Decimal
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
 from heizung.auffaelligkeiten.datenlage import Datenlage
-from heizung.auffaelligkeiten.helfer import tage_in_folge
+from heizung.auffaelligkeiten.helfer import tage_in_folge, zahl
 from heizung.config import get_settings
 
 SCHLUESSEL = "heizbedarf_hoch"
@@ -57,18 +57,22 @@ def pruefe(lage: Datenlage) -> list[Befund]:
         return []
 
     schlimmster = max(ueber, key=lambda p: p.abweichung_pct or Decimal(0))
+    # `abweichung_pct` ist in `ueber` nie None — der Filter oben schliesst
+    # es aus. Mypy traegt die Einengung aus einer Comprehension aber nicht
+    # nach draussen, also steht sie hier noch einmal.
+    abweichung = schlimmster.abweichung_pct or Decimal(0)
     return [
         Befund(
             regel=SCHLUESSEL,
             schluessel=SCHLUESSEL,
-            titel="Heizbedarf ungewoehnlich hoch",
+            titel="Heizbedarf ungewöhnlich hoch",
             befund=(
                 f"An {len(ueber)} Tagen lag der Heizbedarf mehr als "
-                f"{settings.signatur_ausreisser_pct} Prozent ueber dem, was die "
-                f"Energiesignatur aus {lage.signatur.tage} Tagen fuer diese "
-                f"Aussentemperatur erwartet — am "
+                f"{settings.signatur_ausreisser_pct} Prozent über dem, was die "
+                f"Energiesignatur aus {lage.signatur.tage} Tagen für diese "
+                f"Außentemperatur erwartet — am "
                 f"{schlimmster.tag.strftime('%d.%m.')} um "
-                f"{schlimmster.abweichung_pct} Prozent."
+                f"{zahl(abweichung, stellen=0)} Prozent."
             ),
             vorschlag=Vorschlag(
                 text=(
@@ -102,7 +106,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=20,
-    titel="Heizbedarf ungewoehnlich hoch",
+    titel="Heizbedarf ungewöhnlich hoch",
     kategorie=Kategorie.SPAREN,
     umfang=Umfang.HAUS,
     pruefe=pruefe,

@@ -22,7 +22,7 @@ SCHLUESSEL = "tags_runter"
 
 LESART = _drehungen.Lesart(
     schluessel=SCHLUESSEL,
-    titel="Gaeste drehen tagsueber runter",
+    titel="Gäste drehen tagsüber runter",
     kategorie=Kategorie.SPAREN,
     richtung=_drehungen.runter,
     gegen=_drehungen.hoch,

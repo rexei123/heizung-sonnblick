@@ -51,18 +51,18 @@ def pruefe(lage: Datenlage) -> list[Befund]:
         Befund(
             regel=SCHLUESSEL,
             schluessel=SCHLUESSEL,
-            titel="Viele Ventile zu, Raeume bleiben warm",
+            titel="Viele Ventile zu, Räume bleiben warm",
             befund=(
                 f"In {len(zimmer)} von {len(belegte)} belegten Zimmern "
                 f"({anteil} Prozent) war das Ventil mindestens "
-                f"{settings.ventil_anteil_pct} Prozent der Messwerte hoechstens "
+                f"{settings.ventil_anteil_pct} Prozent der Messwerte höchstens "
                 f"{settings.ventil_zu_pct} Prozent offen, und der Raum lag dabei "
-                f"ueber seinem Soll"
+                f"über seinem Soll"
                 + (f" — im Median um {kelvin(ueberschuss)}." if ueberschuss else ".")
             ),
             vorschlag=Vorschlag(
                 text=(
-                    "Heizkurve senken (Installateur). Die Zimmer koennen nicht "
+                    "Heizkurve senken (Installateur). Die Zimmer können nicht "
                     "weniger nehmen — ihre Ventile sind bereits zu. Danach Regel 14 "
                     "im Auge behalten: wird die Kurve zu weit gesenkt, erscheinen "
                     "dort Zimmer, die ihr Soll nicht mehr erreichen."
@@ -91,7 +91,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=16,
-    titel="Viele Ventile zu, Raeume warm",
+    titel="Viele Ventile zu, Räume warm",
     kategorie=Kategorie.SPAREN,
     umfang=Umfang.GRUPPE,
     pruefe=pruefe,

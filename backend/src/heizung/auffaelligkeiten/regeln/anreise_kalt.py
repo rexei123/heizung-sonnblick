@@ -24,7 +24,13 @@ from __future__ import annotations
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
-from heizung.auffaelligkeiten.helfer import anteil_pct, soll_verfehlt, stunde_bei, tage_in_folge
+from heizung.auffaelligkeiten.helfer import (
+    anteil_pct,
+    soll_verfehlt,
+    stunde_bei,
+    tage_in_folge,
+    zahl,
+)
 from heizung.config import get_settings
 
 SCHLUESSEL = "anreise_kalt"
@@ -63,14 +69,14 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 f"Bei {len(kalt)} von {beurteilt} Anreisen war der Sollwert zur "
                 f"Check-in-Zeit nicht erreicht ({anteil} Prozent)"
                 + (
-                    f", im schlechtesten Fall um {abs(schlimmster)} Grad."
+                    f", im schlechtesten Fall um {zahl(abs(schlimmster))} Grad."
                     if schlimmster is not None
                     else "."
                 )
             ),
             vorschlag=Vorschlag(
                 text=(
-                    "Vorheizzeit verlaengern. Steht gleichzeitig Regel 14 in der "
+                    "Vorheizzeit verlängern. Steht gleichzeitig Regel 14 in der "
                     "Liste (Ventil am Limit, Soll verfehlt), reicht nicht die Zeit, "
                     "sondern die Leistung — dann ist mehr Vorlauf die falsche "
                     "Antwort."

@@ -56,6 +56,8 @@ import {
   AnalyseSkelett,
 } from "@/components/patterns/analyse-zustand";
 import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
+import { InfoHinweis } from "@/components/patterns/info-hinweis";
+import { WegklickenKnopf } from "@/components/patterns/wegklicken-knopf";
 import { Button } from "@/components/ui/button";
 import {
   fetchAuffaelligkeiten,
@@ -71,7 +73,9 @@ import { fehlerText } from "@/lib/api/fehler";
 import {
   formatCalendarDate,
   formatDateTime,
+  formatPercent,
   formatRelative,
+  formatTemperature,
   formatTime,
 } from "@/lib/format";
 
@@ -98,14 +102,36 @@ function kategorie(wert: string): { wort: string; icon: string } {
  */
 function wertepaar(alt: number | null, neu: number | null): string | null {
   if (alt === null || neu === null) return null;
-  const f = (w: number) => `${w.toFixed(1).replace(".", ",")} °C`;
-  return `${f(alt)} → ${f(neu)}`;
+  // `formatTemperature` und nicht eine eigene Zeile: das Dezimalkomma
+  // gehört an **eine** Stelle (`lib/format`), sonst steht in der nächsten
+  // Komponente wieder ein Punkt (Befund vom 10.12.2026).
+  return `${formatTemperature(alt)} → ${formatTemperature(neu)}`;
 }
 
 /** „seit 4 Tagen" — oder nichts, wenn die Regel keine Tage zählt. */
 function seitWann(tage: number | null): string | null {
   if (tage === null) return null;
   return tage === 1 ? "seit 1 Tag" : `seit ${tage} Tagen`;
+}
+
+/**
+ * Die Länge der Liste, in Worten — oder nichts.
+ *
+ * „Betrifft (8 Zimmer): 101, 102, …". Die Zahl kommt aus der Liste
+ * selbst und kann ihr deshalb nicht widersprechen; das war der Befund
+ * vom 10.12.2026 (siehe die Stelle, an der sie steht).
+ *
+ * **Nichts bei Regel 20.** Ihre Einträge sind **Tage** („05.12."), keine
+ * Zimmer — erkennbar daran, dass kein Eintrag eine `room_id` hat. „8
+ * Zimmer" wäre dort schlicht falsch, und das Wort zu erraten ist keine
+ * Aufgabe dieser Oberfläche: eine Liste aus drei Datumsangaben zählt
+ * jeder selbst.
+ */
+function betrifftZahl(fall: Auffaelligkeit): string {
+  const zimmer = fall.betroffene.filter((e) => e.room_id !== null).length;
+  if (zimmer === 0) return "";
+  if (zimmer !== fall.betroffene.length) return "";
+  return zimmer === 1 ? " (1 Zimmer)" : ` (${zimmer} Zimmer)`;
 }
 
 export function AnalyseAuffaelligkeiten() {
@@ -242,31 +268,36 @@ function WirdBerechnet({ onWiederholen }: { onWiederholen: () => void }) {
  * etwas sein muss, um hier zu erscheinen.
  */
 function Kopfzeilen({ daten }: { daten: Auffaelligkeiten }) {
-  const anteil = `${daten.min_anteil_pct.toFixed(0)} %`;
   return (
     <div className="mt-4 space-y-1">
       <p
-        className="text-text-tertiary text-xs"
+        className="text-text-tertiary flex flex-wrap items-center gap-1 text-xs"
         data-testid="auffaelligkeiten-fenster"
       >
-        {formatCalendarDate(daten.von)} bis {formatCalendarDate(daten.bis)} —{" "}
-        {daten.fenster_tage} Tage, {daten.zimmer_gesamt} Zimmer im Haus.
+        <span>
+          {formatCalendarDate(daten.von)} bis {formatCalendarDate(daten.bis)} —{" "}
+          {daten.fenster_tage} Tage, {daten.zimmer_gesamt} Zimmer im Haus.
+        </span>
+        <InfoHinweis
+          beschriftung="Ab wann eine Gruppen-Regel meldet"
+          testId="auffaelligkeiten-schranke"
+        >
+          Eine Gruppen-Regel meldet erst ab {daten.min_zimmer} Zimmern oder{" "}
+          {formatPercent(daten.min_anteil_pct)} ihrer Gruppe. Einzelne Zimmer,
+          einzelne Geräte und das ganze Haus kennen diese Schranke nicht.
+        </InfoHinweis>
       </p>
       <p
-        className="text-text-tertiary text-xs"
-        data-testid="auffaelligkeiten-schranke"
-      >
-        Eine Gruppen-Regel meldet erst ab {daten.min_zimmer} Zimmern oder{" "}
-        {anteil} ihrer Gruppe. Einzelne Zimmer, einzelne Geräte und das ganze
-        Haus kennen diese Schranke nicht.
-      </p>
-      <p
-        className="text-text-tertiary text-xs"
+        className="text-text-tertiary flex flex-wrap items-center gap-1 text-xs"
         data-testid="auffaelligkeiten-stand"
       >
-        Stand: {formatTime(daten.berechnet_am)} (
-        {formatRelative(daten.berechnet_am)}
-        ). Gerechnet wird im Hintergrund, etwa halbstündlich.
+        <span>
+          Stand: {formatTime(daten.berechnet_am)} (
+          {formatRelative(daten.berechnet_am)})
+        </span>
+        <InfoHinweis beschriftung="Wie oft gerechnet wird">
+          Gerechnet wird im Hintergrund, etwa halbstündlich.
+        </InfoHinweis>
       </p>
       {daten.weggeklickt_gesamt > 0 && !mitWeggeklicktenSichtbar(daten) ? (
         <p
@@ -309,9 +340,7 @@ function Liste({
         data-testid="auffaelligkeiten-leer"
       >
         In diesem Fenster ist nichts aufgefallen.
-        {daten.wartend.length > 0
-          ? " Die Regeln unten sammeln noch Daten — sie haben nichts gesagt, nicht „alles in Ordnung“."
-          : ""}
+        {daten.wartend.length > 0 ? " Die Regeln unten sammeln noch Daten." : ""}
       </p>
     );
   }
@@ -345,7 +374,6 @@ function Zeile({
   const kat = kategorie(fall.kategorie);
   const paar = wertepaar(fall.vorschlag.alt, fall.vorschlag.neu);
   const seit = seitWann(fall.tage_in_folge);
-  const zahlen = Object.entries(fall.zahlen).filter(([, wert]) => wert !== "");
 
   return (
     <li
@@ -357,8 +385,12 @@ function Zeile({
          der eine Tailwind-Klasse liest, prüft deren Umsetzung. */
       data-weggeklickt={fall.weggeklickt ? "ja" : "nein"}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      {/* Kein `flex-wrap`: der Befundtext ist lang, und mit Umbruch
+          rutscht das × unter den Text statt in die Ecke. `min-w-0`
+          am Textblock laesst ihn schrumpfen, `shrink-0` am Knopf
+          haelt ihn ganz. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="material-symbols-outlined text-text-tertiary text-base leading-none"
@@ -392,19 +424,17 @@ function Zeile({
             Zurückholen
           </Button>
         ) : (
-          <Button
-            size="sm"
-            variant="secondary"
+          /* Das × oben rechts, nicht ein Knopf zwischen Befund und
+             Vorschlag: der Satz, den man lesen soll, soll nicht
+             unterbrochen werden (Befund vom 10.12.2026). Zurückholen
+             bleibt ein Knopf mit Wort — es ist der seltene Weg und
+             braucht keine Konvention, sondern eine Erklärung. */
+          <WegklickenKnopf
+            titel={fall.titel}
             disabled={arbeitet}
             onClick={() => onWegklicken(fall)}
-            aria-label={`„${fall.titel}“ wegklicken`}
-            data-testid="auffaelligkeit-wegklicken"
-          >
-            <span className="material-symbols-outlined text-base" aria-hidden>
-              close
-            </span>
-            Wegklicken
-          </Button>
+            testId="auffaelligkeit-wegklicken"
+          />
         )}
       </div>
 
@@ -442,27 +472,16 @@ function Zeile({
           className="text-text-tertiary mt-3 text-xs"
           data-testid="auffaelligkeit-betroffene"
         >
-          Betrifft: <Betroffene eintraege={fall.betroffene} />
-          {fall.zimmer_gesamt !== null
-            ? ` (${fall.zimmer} von ${fall.zimmer_gesamt}${
-                fall.anteil_pct !== null ? `, ${fall.anteil_pct} %` : ""
-              })`
-            : ""}
+          {/* **Die Zahl gehört zur Liste, nicht zum Befund.** Hier stand
+              „(8 von 11)" neben einer Liste mit acht Einträgen — und die 11
+              war die Grundmenge der Gruppe, nicht die Länge der Liste. Wer
+              beides nebeneinander liest, zählt nach und findet einen
+              Widerspruch (Befund des Betreibers vom 10.12.2026: „Nordseite
+              friert nennt 11 Zimmer, listet 8"). Die Zahl ist jetzt die der
+              Liste und kann ihr deshalb nicht widersprechen; das Verhältnis
+              zur Gruppe steht im Befundtext, wo die Regel es rechnet. */}
+          Betrifft{betrifftZahl(fall)}: <Betroffene eintraege={fall.betroffene} />
         </p>
-      ) : null}
-
-      {zahlen.length > 0 ? (
-        <dl
-          className="text-text-tertiary mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"
-          data-testid="auffaelligkeit-zahlen"
-        >
-          {zahlen.map(([name, wert]) => (
-            <div key={name} className="flex gap-1">
-              <dt>{name.replaceAll("_", " ")}:</dt>
-              <dd className="text-text-secondary">{wert}</dd>
-            </div>
-          ))}
-        </dl>
       ) : null}
 
       {fall.weggeklickt ? (
@@ -536,6 +555,17 @@ function Postenliste({ posten }: { posten: Posten[] }) {
                 </Link>
               )}
             </span>
+            {/* **Die Zahl je Zimmer bleibt**, und das ist eine Entscheidung
+                gegen den ersten Leseeindruck des Auftrags vom 10.12.2026.
+                Entfernt wurden die technischen Feldzeilen der **Karte**
+                (`faktor`, `rate hier`, `median vorlauf h` …) — genau die,
+                die der Betreiber aufgezählt hat. Hier steht etwas anderes:
+                der Wert **dieses Zimmers**, und er ist der Grund, warum die
+                Liste am 09.12.2026 ausdrücklich mit Zahlen je Zimmer
+                bestellt wurde („23 Zimmer" allein sagt nicht, welches wie
+                weit offen stand). Beides zu entfernen hiesse, die
+                Bestellung von gestern mit der von heute zu überschreiben,
+                ohne dass eine von beiden das verlangt. */}
             {Object.entries(p.zahlen)
               .filter(([, wert]) => wert !== "")
               .map(([name, wert]) => (
@@ -594,10 +624,6 @@ function Wartend({ regeln }: { regeln: WartendeRegel[] }) {
   return (
     <div className="mt-6" data-testid="auffaelligkeiten-wartend">
       <h3 className="text-text-primary text-sm font-medium">Sammelt Daten</h3>
-      <p className="text-text-secondary mt-1 text-sm">
-        Diese Regeln brauchen eine Wetterreihe und urteilen noch nicht. Sie
-        sagen nicht, dass alles in Ordnung ist — sie sagen nichts.
-      </p>
       <ul className="mt-2 space-y-1">
         {regeln.map((r) => (
           <li
@@ -605,7 +631,8 @@ function Wartend({ regeln }: { regeln: WartendeRegel[] }) {
             className="text-text-secondary text-sm"
             data-testid="auffaelligkeiten-wartend-regel"
           >
-            {r.titel} — {r.tage_vorhanden} von {r.tage_noetig} Tagen.
+            {r.titel} — wartet auf Wetterdaten: {r.tage_vorhanden} von{" "}
+            {r.tage_noetig} Tagen.
           </li>
         ))}
       </ul>
