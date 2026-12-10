@@ -390,7 +390,7 @@ class AuffaelligkeitRead(BaseModel):
 
 
 class WartendeRegelRead(BaseModel):
-    """Eine Regel, die auf Wetterdaten wartet („sammelt Daten")."""
+    """Eine Regel, die noch nicht urteilt („sammelt Daten")."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -399,6 +399,11 @@ class WartendeRegelRead(BaseModel):
     titel: str
     tage_vorhanden: int
     tage_noetig: int
+    #: Der Grund als fertiger Satz, wenn es **nicht** das Wetter ist.
+    #: ``None`` heisst „wartet auf Wetterdaten"; die Oberflaeche setzt
+    #: dann ihren eigenen Satz mit den beiden Zahlen davor. Siehe
+    #: ``dienst.WartendeRegel.grund``.
+    grund: str | None = None
 
 
 class AuffaelligkeitenRead(BaseModel):
@@ -427,6 +432,24 @@ class AuffaelligkeitenRead(BaseModel):
     wartend: list[WartendeRegelRead]
     #: Wie viele Faelle weggeklickt und damit ausgeblendet sind.
     weggeklickt_gesamt: int
+
+    # --- S1 vom 10.12.2026 ------------------------------------------------
+    #: Ab welchem Tag die Daten eine **gesteuerte** Anlage beschreiben.
+    #:
+    #: Vom 28.11. bis zum 10.12.2026 hat die Engine hausweit keinen
+    #: Sollwert gesendet; die Zimmer heizten nach dem Wert, der zuletzt im
+    #: Geraet stand. Jede Auffaelligkeit ueber diesen Zeitraum ist richtig
+    #: gerechnet und trotzdem irrefuehrend.
+    #:
+    #: **Aus der Antwort und nicht in der Oberflaeche getippt**: es ist ein
+    #: Konfigurationswert, und eine Zahl im Text verfaellt beim ersten
+    #: Nachstellen (Paragraph 5.77).
+    steuerung_aktiv_ab: date
+    #: Ob das Fenster dieses Standes noch davor beginnt. **Diese** Zahl
+    #: entscheidet, ob der Hinweis erscheint — ein Vergleich zweier Daten
+    #: in der Oberflaeche waere die zweite Stelle, an der dasselbe
+    #: entschieden wird (Paragraph 5.53).
+    daten_vor_steuerung: bool = False
 
 
 class AuffaelligkeitenAntwortRead(BaseModel):

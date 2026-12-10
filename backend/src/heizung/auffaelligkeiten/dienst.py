@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import delete, select
@@ -134,13 +134,33 @@ class Fall:
 
 @dataclass(frozen=True, slots=True)
 class WartendeRegel:
-    """Eine Regel, die auf Wetterdaten wartet (Entscheidung 2)."""
+    """Eine Regel, die noch nicht urteilt.
+
+    Bis zum 10.12.2026 gab es dafuer genau einen Grund — fehlende
+    Wetterdaten (Entscheidung 2). Seit S1 gibt es einen zweiten: Regel 7
+    schweigt, solange das Analysefenster in die Zeit hineinreicht, in der
+    die Engine nicht gesendet hat.
+
+    **Beide in derselben Liste und nicht in zwei.** Fuer den Leser ist es
+    dieselbe Aussage — „diese Regel urteilt heute nicht" —, und zwei
+    Listen untereinander wuerden ihn fragen lassen, worin der Unterschied
+    liegt. Der Unterschied steht im ``grund``.
+    """
 
     schluessel: str
     nummer: int
     titel: str
     tage_vorhanden: int
     tage_noetig: int
+    #: Der Grund als fertiger Satz, **wenn** es nicht das Wetter ist.
+    #: ``None`` heisst „wartet auf Wetterdaten"; die Oberflaeche setzt
+    #: dann ihren eigenen Satz mit den beiden Zahlen davor.
+    #:
+    #: Warum der Satz hier entsteht und nicht in der Oberflaeche: er nennt
+    #: ein Datum aus der Konfiguration, und eine Oberflaeche, die
+    #: Konfigurationswerte selbst zu Saetzen baut, ist die zweite Stelle,
+    #: an der dasselbe entschieden wird (Paragraph 5.53).
+    grund: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +242,30 @@ def aus_datenlage(lage: Datenlage, *, settings: Settings | None = None) -> Auffa
     faelle: list[Fall] = []
     wartend: list[WartendeRegel] = []
 
+    # S1 vom 10.12.2026: ab wann die Daten eine **gesteuerte** Anlage
+    # beschreiben. Einmal gerechnet, nicht je Regel.
+    stumm_bis = s.steuerung_aktiv_ab + timedelta(days=s.regel7_stumm_tage)
+
     for regel in REGELN:
+        if regel.braucht_gesteuerte_daten and lage.ab.date() < stumm_bis:
+            wartend.append(
+                WartendeRegel(
+                    schluessel=regel.schluessel,
+                    nummer=regel.nummer,
+                    titel=regel.titel,
+                    tage_vorhanden=0,
+                    tage_noetig=0,
+                    grund=(
+                        "urteilt wieder ab "
+                        f"{stumm_bis.strftime('%d.%m.%Y')}. Bis dahin reicht "
+                        "der Zeitraum in die Tage hinein, in denen die "
+                        "Steuerung keine Sollwerte gesendet hat — die Zimmer "
+                        "sind nie abgekühlt, und ein Befund daraus würde zu "
+                        "einer Verstellung auffordern, die nichts verbessert."
+                    ),
+                )
+            )
+            continue
         if regel.braucht_wetter and not lage.wetter_reicht:
             wartend.append(
                 WartendeRegel(

@@ -142,6 +142,9 @@ def _vorlauf_h(lage: Datenlage, room_id: int, ankunft: datetime) -> Decimal | No
 
 
 REGEL = Regel(
+    # S1 vom 10.12.2026: schweigt, bis das Fenster hinter
+    # ``steuerung_aktiv_ab`` liegt. Begruendung im Feld-Docstring.
+    braucht_gesteuerte_daten=True,
     schluessel=SCHLUESSEL,
     nummer=7,
     titel="Zu früh vorgeheizt",

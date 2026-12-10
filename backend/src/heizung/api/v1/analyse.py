@@ -541,6 +541,8 @@ async def lies_auffaelligkeiten_api(
             auffaelligkeiten=[_als_read(f) for f in ergebnis.faelle],
             wartend=[WartendeRegelRead.model_validate(w) for w in ergebnis.wartend],
             weggeklickt_gesamt=len([f for f in ergebnis.faelle if f.weggeklickt]),
+            steuerung_aktiv_ab=settings.steuerung_aktiv_ab,
+            daten_vor_steuerung=ergebnis.ab.date() < settings.steuerung_aktiv_ab,
         )
     )
 

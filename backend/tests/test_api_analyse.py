@@ -702,8 +702,17 @@ async def test_wartende_regeln_haben_einen_namen(
 
     for wartend in body["wartend"]:
         assert wartend["titel"]
-        assert wartend["nummer"] in (6, 20), "nur die beiden Wetter-Regeln warten"
-        assert wartend["tage_vorhanden"] < wartend["tage_noetig"]
+        if wartend["grund"] is None:
+            assert wartend["nummer"] in (6, 20), "ohne Grund warten nur die Wetter-Regeln"
+            assert wartend["tage_vorhanden"] < wartend["tage_noetig"]
+        else:
+            # S1 vom 10.12.2026: Regel 7 schweigt mit Grund. Die Zahlen
+            # stehen dann auf 0 — sie beschreiben Wettertage, und darauf
+            # wartet sie nicht. Geprueft ist, dass der Satz da ist: eine
+            # Zeile ohne Grund und ohne Tage waere die leere Aussage
+            # „urteilt nicht, warum sagt niemand" (Paragraph 5.79).
+            assert wartend["nummer"] == 7
+            assert "urteilt wieder ab" in wartend["grund"]
 
 
 async def test_wegklicken_und_zurueckholen_laufen_durch(
