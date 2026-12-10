@@ -30,6 +30,7 @@ from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vor
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import (
     STUNDE,
+    dauer,
     gaestezimmer,
     median,
     soll_verfehlt,
@@ -85,18 +86,18 @@ def pruefe(lage: Datenlage) -> list[Befund]:
         Befund(
             regel=SCHLUESSEL,
             schluessel=SCHLUESSEL,
-            titel="Zu frueh vorgeheizt",
+            titel="Zu früh vorgeheizt",
             befund=(
                 f"Bei {len(vorlaeufe)} Anreisen war der Sollwert im Median "
-                f"{mitte} Stunden vor der Ankunft erreicht — "
-                f"{ueber} Stunden mehr als vorgesehen. "
-                f"In {len(betroffen)} Zimmern lag der Vorlauf ueber der Grenze."
+                f"{dauer(mitte)} vor der Ankunft erreicht — "
+                f"{dauer(ueber)} mehr als vorgesehen. "
+                f"In {len(betroffen)} Zimmern lag der Vorlauf über der Grenze."
             ),
             vorschlag=Vorschlag(
                 text=(
-                    f"Vorheizzeit um etwa {ueber} Stunden kuerzen. Danach noch einmal "
+                    f"Vorheizzeit um etwa {dauer(ueber)} kürzen. Danach noch einmal "
                     "nachsehen: wird es bei Anreise zu kalt, meldet das Regel 8, "
-                    "und beide Regeln zusammen zeigen das richtige Mass."
+                    "und beide Regeln zusammen zeigen das richtige Maß."
                 ),
                 ziel="Vorheizen vor Check-in",
                 ziel_art=ZielArt.ZEITEN,
@@ -143,7 +144,7 @@ def _vorlauf_h(lage: Datenlage, room_id: int, ankunft: datetime) -> Decimal | No
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=7,
-    titel="Zu frueh vorgeheizt",
+    titel="Zu früh vorgeheizt",
     kategorie=Kategorie.SPAREN,
     umfang=Umfang.GRUPPE,
     pruefe=pruefe,

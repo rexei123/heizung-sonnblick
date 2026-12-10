@@ -27,6 +27,7 @@ from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vor
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import (
     STUNDE,
+    dauer,
     gaestezimmer,
     ist_belegt,
     stunden_zwischen,
@@ -68,17 +69,17 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 titel=f"Zimmer {zimmer.nummer} heizt nach der Abreise weiter",
                 befund=(
                     f"In Zimmer {zimmer.nummer} stand das Ventil nach dem Check-out "
-                    f"in {len(treffer)} Stunden noch ueber "
+                    f"in {len(treffer)} Stunden noch über "
                     f"{settings.nach_abreise_ventil_pct} Prozent offen, "
-                    f"im Hoechstwert {hoechstes} Prozent — "
-                    f"und zwar mehr als {settings.nach_abreise_stunden} Stunden nach "
+                    f"im Höchstwert {hoechstes} Prozent — "
+                    f"und zwar mehr als {dauer(settings.nach_abreise_stunden)} nach "
                     "der Abreise, also nach der Reinigungszeit."
                 ),
                 vorschlag=Vorschlag(
                     text=(
                         "Drei Dinge nachsehen, in dieser Reihenfolge: steht die "
-                        "Abreise in der Belegungsliste, laeuft noch eine "
-                        "Uebersteuerung, hat das Geraet den Befehl bestaetigt."
+                        "Abreise in der Belegungsliste, läuft noch eine "
+                        "Übersteuerung, hat das Gerät den Befehl bestätigt."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
                     ziel_art=ZielArt.ZIMMER,

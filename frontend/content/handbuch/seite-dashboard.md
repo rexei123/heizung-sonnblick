@@ -3,7 +3,7 @@ titel: Dashboard
 kategorie: Die Seiten
 stichworte: Übersicht, Kacheln, Melder, Algorithmen-Lauf, Belegungsliste, Relais, Tipps, Vorschläge, Einstellung öffnen
 rollen: alle
-stand: 2026-12-06
+stand: 2026-12-10
 route: /
 ---
 
@@ -190,7 +190,9 @@ nach acht Stunden eine Mail an die hinterlegte Adresse — der
 
 Unter den Kacheln, und **nur für den Betreiber**: höchstens ein paar
 Vorschläge aus den Auffälligkeiten, und nur solche, die seit mehreren
-Tagen in Folge bestehen. Beide Zahlen stehen in der Kachel selbst.
+Tagen in Folge bestehen. Beide Zahlen stehen in der Kachel selbst —
+seit dem 10.12.2026 hinter dem **ⓘ** neben der Überschrift. Ein Klick
+zeigt den Satz, ein zweiter nimmt ihn weg.
 
 Das ist **keine Warnung** — nichts Rotes, und die Kachel verschwindet
 ganz, wenn es nichts zu sagen gibt. Die ganze Liste steht im Reiter
@@ -199,8 +201,8 @@ ganz, wenn es nichts zu sagen gibt. Die ganze Liste steht im Reiter
 Jeder Tipp hat **drei Wege** und keinen vierten: „Einstellung öffnen"
 führt auf die Seite der betroffenen Einstellung, „Details" in den
 Unterreiter „Auffälligkeiten" zu Begründung und Verlauf, und
-„Wegklicken" nimmt den Tipp aus der Kachel — mit derselben Wirkung und
-demselben Protokoll-Eintrag wie im Reiter, also auch mit dem
+das **×** oben rechts in der Zeile nimmt den Tipp aus der Kachel — mit
+derselben Wirkung und demselben Protokoll-Eintrag wie im Reiter, also auch mit dem
 Wiederkommen, wenn der Fall deutlich wächst. **Zurückgeholt wird im
 Reiter**, nicht hier; eine Kachel mit höchstens einer Handvoll Zeilen
 ist nicht der Ort für eine Liste des Ausgeblendeten.

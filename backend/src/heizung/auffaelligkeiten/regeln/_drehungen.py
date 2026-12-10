@@ -228,7 +228,7 @@ def befunde(lage: Datenlage, lesart: Lesart) -> list[Befund]:
                 titel=f"{lesart.titel}: {name}",
                 befund=(
                     f"In {len(d.gedreht)} von {d.belegte} belegten Zimmern des Typs "
-                    f"{name} haben Gaeste {lesart.wann} {lesart.wie} "
+                    f"{name} haben Gäste {lesart.wann} {lesart.wie} "
                     f"({d.anteil_pct} Prozent), zusammen {d.drehungen} Mal. "
                     + (
                         f"Im Median um {kelvin(d.median_delta_k)} gegen den Wert, "
@@ -288,12 +288,12 @@ def _vorschlag(
     richtungswort = "anheben" if lesart.vorzeichen > 0 else "senken"
     if alt is None or neu is None or neu == alt:
         return Vorschlag(
-            text=f"{lesart.ziel} fuer {name} {richtungswort}.",
+            text=f"{lesart.ziel} für {name} {richtungswort}.",
             ziel=ziel,
             ziel_art=ZielArt.RAUMTYPEN,
         )
     return Vorschlag(
-        text=f"{lesart.ziel} fuer {name} von {grad(alt)} auf {grad(neu)} {richtungswort}.",
+        text=f"{lesart.ziel} für {name} von {grad(alt)} auf {grad(neu)} {richtungswort}.",
         ziel=ziel,
         ziel_art=ZielArt.RAUMTYPEN,
         alt=alt,

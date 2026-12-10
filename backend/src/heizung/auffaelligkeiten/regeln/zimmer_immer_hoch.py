@@ -62,16 +62,16 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 schluessel=f"{SCHLUESSEL}:{zimmer.room_id}",
                 titel=f"Zimmer {zimmer.nummer} wird immer hochgedreht",
                 befund=(
-                    f"{kette} Gaeste nacheinander haben in Zimmer {zimmer.nummer} "
+                    f"{kette} Gäste nacheinander haben in Zimmer {zimmer.nummer} "
                     f"hochgedreht, zusammen {len(betroffen)} Mal"
                     + (f", im Median um {kelvin(mitte)}" if mitte is not None else "")
-                    + ". Nicht einzelne Gaeste, sondern das Zimmer."
+                    + ". Nicht einzelne Gäste, sondern das Zimmer."
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        f"Zimmer {zimmer.nummer} vor Ort ansehen: Heizkoerper, Fenster, "
+                        f"Zimmer {zimmer.nummer} vor Ort ansehen: Heizkörper, Fenster, "
                         "Zugluft. Erst danach den Sollwert dieses Zimmers anheben — "
-                        "eine hoehere Zahl heizt auch gegen ein offenes Fenster."
+                        "eine höhere Zahl heizt auch gegen ein offenes Fenster."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
                     ziel_art=ZielArt.ZIMMER,

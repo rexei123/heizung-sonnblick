@@ -217,7 +217,7 @@ def gruppenname(art: str, schluessel: str) -> str:
     if art == "etage":
         return "Erdgeschoss" if schluessel == "0" else f"{schluessel}. Etage"
     if art == "himmelsrichtung":
-        return {"N": "Nordseite", "O": "Ostseite", "S": "Suedseite", "W": "Westseite"}.get(
+        return {"N": "Nordseite", "O": "Ostseite", "S": "Südseite", "W": "Westseite"}.get(
             schluessel, schluessel
         )
     return schluessel
@@ -228,14 +228,62 @@ def uhr(wert: time) -> str:
     return f"{wert.hour:02d}:{wert.minute:02d}"
 
 
+def zahl(wert: Decimal | int, *, stellen: int = 1) -> str:
+    """Eine Zahl, wie sie in einem deutschen Satz steht.
+
+    **Eine** Stelle, an der aus einer Zahl Text wird — und deshalb eine
+    Stelle, an der das Dezimalkomma sitzt. Vorher stand in den Befunden
+    an fuenfzehn Orten ein ``f"{wert}"``, und jedes davon lieferte den
+    Punkt der Programmiersprache: „der Sollwert war im Median 8.00
+    Stunden vor der Ankunft erreicht" (Befund des Betreibers vom
+    10.12.2026).
+
+    **Leere Nachkommastellen fallen weg.** ``Decimal("8.00")`` wird „8"
+    und nicht „8,0": die zweite Stelle behauptet eine Genauigkeit, die
+    die Messung nicht hat — derselbe Fehler wie die zweistellige
+    Prozentzahl bei 0,1-V-Auflösung (AE-72 Paragraph 1). Eine Null
+    **vor** dem Komma bleibt, ``Decimal("0.85")`` wird „0,85".
+
+    ``stellen`` ist die **Obergrenze**, nicht die Vorschrift: die
+    Abkuehlrate braucht zwei (0,85 Grad je Stunde), ein Faktor eine
+    (4,2-fache), eine Stundenzahl keine. Wer mehr Stellen verlangt als
+    der Wert hat, bekommt nicht mehr Stellen.
+    """
+    gerundet = Decimal(wert).quantize(Decimal(1).scaleb(-stellen))
+    # ``normalize`` wirft die leeren Stellen weg, schreibt aber grosse
+    # Zahlen als Exponenten (``1E+2``); ``quantize`` auf den Exponenten
+    # 0 holt sie zurueck. Ohne das waere aus 100 Stunden „1E+2 Stunden".
+    knapp = gerundet.normalize()
+    if knapp == knapp.to_integral_value():
+        knapp = knapp.quantize(Decimal(1))
+    return f"{knapp}".replace(".", ",")
+
+
 def kelvin(wert: Decimal) -> str:
     """Eine Temperaturdifferenz, wie sie im Text steht: ``"1,5 K"``."""
-    return f"{wert.quantize(Decimal('0.1'))} K".replace(".", ",")
+    return f"{zahl(wert)} K"
 
 
 def grad(wert: Decimal) -> str:
     """Ein Sollwert, wie er im Text steht: ``"21,5 Grad"``."""
-    return f"{wert.quantize(Decimal('0.1'))} Grad".replace(".", ",")
+    return f"{zahl(wert)} Grad"
+
+
+def dauer(wert: Decimal | int) -> str:
+    """Eine Dauer in Stunden, mit richtigem Singular: ``"1 Stunde"``.
+
+    Die Einzahl ist kein Feinschliff: „in 1 Stunden" liest sich wie ein
+    Programmfehler, und genau das ist es auch.
+
+    **Nicht ``stunden``**, obwohl das der nächstliegende Name wäre: in
+    den Regeln heisst eine Liste von ``Zimmerstunde`` fast immer
+    ``stunden``, und ein Import gleichen Namens überdeckt sie je nach
+    Reihenfolge — in ``zu_frueh_vorgeheizt`` fiel genau das als
+    ``TypeError: 'list' object is not callable`` auf. Ein Name, der in
+    zwanzig Dateien kollidieren kann, ist der falsche Name.
+    """
+    text = zahl(wert)
+    return f"{text} Stunde" if text == "1" else f"{text} Stunden"
 
 
 __all__ = [
@@ -252,11 +300,13 @@ __all__ = [
     "gruppenname",
     "ist_belegt",
     "kelvin",
+    "dauer",
     "median",
     "soll_verfehlt",
     "stunde_bei",
     "stunden_im_fenster",
     "stunden_zwischen",
     "tage_in_folge",
+    "zahl",
     "uhr",
 ]

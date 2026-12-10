@@ -29,7 +29,7 @@ from decimal import Decimal
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
-from heizung.auffaelligkeiten.helfer import tage_in_folge
+from heizung.auffaelligkeiten.helfer import tage_in_folge, zahl
 from heizung.config import get_settings
 
 SCHLUESSEL = "kaelte_hoch"
@@ -66,13 +66,13 @@ def pruefe(lage: Datenlage) -> list[Befund]:
         Befund(
             regel=SCHLUESSEL,
             schluessel=SCHLUESSEL,
-            titel="Bei Kaelte wird mehr hochgedreht",
+            titel="Bei Kälte wird mehr hochgedreht",
             befund=(
-                f"An {len(frost.tage)} Frosttagen (unter {settings.frost_grenze_c} Grad) "
+                f"An {len(frost.tage)} Frosttagen (unter {zahl(settings.frost_grenze_c)} Grad) "
                 f"wurde {frost.drehungen} Mal hochgedreht, an {len(mild.tage)} milden Tagen "
-                f"(ueber {settings.mild_grenze_c} Grad) {mild.drehungen} Mal — "
+                f"(über {zahl(settings.mild_grenze_c)} Grad) {mild.drehungen} Mal — "
                 + (
-                    f"das {faktor}-fache je Tag."
+                    f"das {zahl(faktor)}-fache je Tag."
                     if faktor is not None
                     else "an milden Tagen keine einzige."
                 )
@@ -81,8 +81,8 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 text=(
                     "Sollwert bei Frost anheben — entweder von Hand an kalten Tagen "
                     "oder, wenn das Muster bleibt, hausweit um einen halben Grad. "
-                    "Vorher pruefen, ob die Anlage den Sollwert an diesen Tagen "
-                    "ueberhaupt erreicht (Unterreiter Ventile)."
+                    "Vorher prüfen, ob die Anlage den Sollwert an diesen Tagen "
+                    "überhaupt erreicht (Unterreiter Ventile)."
                 ),
                 ziel="Sollwert bei Frost",
                 ziel_art=ZielArt.TEMPERATUREN,
@@ -131,7 +131,7 @@ def _lager(lage: Datenlage, *, kalt: bool) -> _Lager:
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=6,
-    titel="Bei Kaelte wird mehr hochgedreht",
+    titel="Bei Kälte wird mehr hochgedreht",
     kategorie=Kategorie.KOMFORT,
     umfang=Umfang.GRUPPE,
     pruefe=pruefe,

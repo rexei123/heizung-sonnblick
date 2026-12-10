@@ -28,7 +28,7 @@ from decimal import Decimal
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
 from heizung.auffaelligkeiten.datenlage import Datenlage, Gastdrehung, Zimmer
-from heizung.auffaelligkeiten.helfer import gruppenname, tage_in_folge
+from heizung.auffaelligkeiten.helfer import gruppenname, tage_in_folge, zahl
 from heizung.config import get_settings
 
 SCHLUESSEL = "richtung_friert"
@@ -99,27 +99,35 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 schluessel=f"{SCHLUESSEL}:{seite}",
                 titel=f"{name} friert",
                 befund=(
-                    f"Auf der {name} wurde in {hier.zimmer} belegten Zimmern "
-                    f"{hier.drehungen} Mal hochgedreht, auf der {gegenname} "
-                    f"{dort.drehungen} Mal in {dort.zimmer} Zimmern — "
+                    f"Auf der {name} haben Gäste in "
+                    f"{hier.zimmer_mit_drehung} von {hier.zimmer} belegten "
+                    f"Zimmern hochgedreht, zusammen {hier.drehungen} Mal; "
+                    f"auf der {gegenname} in {dort.zimmer_mit_drehung} von "
+                    f"{dort.zimmer} Zimmern {dort.drehungen} Mal — "
                     + (
-                        f"das {faktor}-fache je Zimmer."
+                        f"das {zahl(faktor)}-fache je Zimmer."
                         if faktor is not None
                         else "auf der Gegenseite keine einzige."
                     )
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        f"Eigenen Sollwert fuer die Zimmer der {name} setzen, statt "
-                        "den hausweiten Wert anzuheben — sonst wird die "
-                        f"{gegenname} mitgeheizt, die ihn nicht braucht."
+                        "Soll der betroffenen Zimmer anheben — sie stehen "
+                        "unten als Links. Nicht den hausweiten Wert: sonst "
+                        f"wird die {gegenname} mitgeheizt, die ihn nicht "
+                        "braucht."
                     ),
-                    ziel=f"Sollwert {name}",
-                    # Kein Knopf: einen Sollwert **je Himmelsrichtung**
-                    # gibt es nicht. Verstellt wird er je Zimmer oder je
-                    # Raumtyp, und welches von beiden richtig ist, sagt
-                    # dieser Befund nicht. Die betroffenen Zimmer stehen
-                    # als Links darunter — das ist der Weg, den es gibt.
+                    ziel="Soll je Zimmer",
+                    # Kein Knopf, und das ist der Befund des Betreibers vom
+                    # 10.12.2026: hier stand „Eigenen Sollwert für die Zimmer
+                    # der Nordseite setzen" samt dem Ziel „Sollwert
+                    # Nordseite" — **eine Einstellung, die es nicht gibt.**
+                    # Ein Sollwert je Himmelsrichtung existiert im System
+                    # nicht; verstellt wird er je Zimmer (Zimmer-Detailseite)
+                    # oder je Raumtyp. Der Vorschlag nennt deshalb den Weg,
+                    # den es gibt, und die betroffenen Zimmer stehen als
+                    # Links darunter. Ein Knopf auf **ein** Zimmer wäre eine
+                    # Auswahl, die niemand getroffen hat (Paragraph 5.79).
                 ),
                 kategorie=Kategorie.KOMFORT,
                 umfang=Umfang.GRUPPE,

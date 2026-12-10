@@ -3,7 +3,7 @@ titel: Glossar
 kategorie: Grundlagen
 stichworte: Begriffe, Sollwert, Zone, Raumtyp, Vicki, Listen-Wächter, Relais-Test, Übersteuerung, Hysterese, Tagesplan
 rollen: alle
-stand: 2026-11-21
+stand: 2026-12-09
 ---
 
 Die Wörter, die in der Software und in diesem Handbuch vorkommen — in
@@ -91,7 +91,8 @@ schlägt auch den Tagesplan, und nach ihrem Ablauf gilt er wieder.
 
 **Übersteuerungs-Sperre.** Der Schalter, der eine Drehung am Thermostat
 nicht mehr übernimmt. Zwei Formen: **bis Check-out** (endet mit der
-Abreise) und **dauerhaft**. Nicht zu verwechseln mit dem Zimmerstatus
+Abreise — mit einer Einschränkung, die auf der Zimmer-Detailseite steht)
+und **dauerhaft**. Nicht zu verwechseln mit dem Zimmerstatus
 „gesperrt" — dort nimmt die Steuerung das Zimmer ganz heraus, hier läuft
 sie normal weiter.
 

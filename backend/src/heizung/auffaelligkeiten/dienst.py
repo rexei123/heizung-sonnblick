@@ -363,7 +363,7 @@ def _buendel(
     if ist_zimmer:
         anzahl = f"{zimmer} Zimmer"
     else:
-        anzahl = "1 Geraet" if len(posten) == 1 else f"{len(posten)} Geraete"
+        anzahl = "1 Gerät" if len(posten) == 1 else f"{len(posten)} Geräte"
     tage = [b.tage_in_folge for b in geordnet if b.tage_in_folge is not None]
     schweren = [b.schwere for b in geordnet if b.schwere is not None]
 

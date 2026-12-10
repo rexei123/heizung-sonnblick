@@ -199,7 +199,7 @@ test.describe("Sprint 14b — Zone-Karten Heizzonen-Tab", () => {
     await gotoZonenTab(page);
     const bubble = page.getByTestId("thermostat-bubble-42");
     await expect(bubble).toBeVisible();
-    await expect(bubble).toContainText("21.0 °C");
+    await expect(bubble).toContainText("21,0 °C");
     // Sprint 15d (AE-65): Batterie als Badge (battery_state="ok"), die Zahl
     // wandert in den title-Tooltip — kein sichtbarer Zahl-Text mehr.
     // Sprint 20 (AE-72): die Zahl ist der 24-h-Median in Volt.
