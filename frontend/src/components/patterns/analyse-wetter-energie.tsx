@@ -17,6 +17,15 @@
  * der Fehler aus §5.76: die Wirkung muss sichtbar sein, nicht nur
  * abwesend.
  *
+ * **Die Hauptzahl steht auch hier** (08.12.2026): mittlere
+ * Ventilöffnung in Prozent, dieselbe Kachel wie im Unterreiter Haus und
+ * aus derselben Antwort. Sie steht oben, weil dieser Reiter erklärt,
+ * *warum* sie so ist — Kälte und Heizgradtage. Die **Rohzahl** in
+ * „Ventilstunden-%" steht seit dem 09.12.2026 nirgends mehr in der
+ * Oberfläche: auch die Achse der Energiesignatur zeigt Prozent (siehe
+ * `Signatur`, feste Umrechnung über Thermostate × 24 h). In der Antwort
+ * und in der CSV bleibt sie.
+ *
  * **HGT 20/12, österreichische Definition.** Heizgrenze 12 °C,
  * Norm-Raumtemperatur 20 °C. Die deutsche VDI 2067 rechnet mit 15 °C;
  * die Quellen stehen im Handbuch und im RUNBOOK §10bo.
@@ -31,13 +40,14 @@ import {
   Legend,
   Line,
   Scatter,
-  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
+import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
 import { ChartContainer } from "@/components/patterns/chart-container";
+import { HeizbedarfKachel } from "@/components/patterns/heizbedarf-kachel";
 import {
   fetchWetterEnergie,
   type AnalyseBereich,
@@ -58,7 +68,7 @@ function zahl(wert: number | null, stellen = 1, einheit = ""): string {
 }
 
 export function AnalyseWetterEnergie({ bereich }: { bereich: AnalyseBereich }) {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "wetter-energie", bereich],
     queryFn: () => fetchWetterEnergie(bereich),
   });
@@ -76,16 +86,23 @@ export function AnalyseWetterEnergie({ bereich }: { bereich: AnalyseBereich }) {
       </header>
 
       {isLoading ? (
-        <div
-          className="bg-surface-alt mt-4 h-72 animate-pulse rounded"
-          aria-busy="true"
-        />
+        <AnalyseSkelett hoehe="h-72" />
       ) : isError || data === undefined ? (
-        <p role="alert" className="text-error mt-4 text-sm">
-          Die Wetterdaten sind nicht abrufbar.
-        </p>
+        <AnalyseFehler
+          gegenstand="Die Wetterdaten"
+          onWiederholen={() => void refetch()}
+        />
       ) : (
         <>
+          {/* Eine Kachel in einem Raster aus einer Spalte: dieselbe
+              Fläche wie im Unterreiter Haus, damit die Zahl an beiden
+              Stellen gleich aussieht und nicht wie zwei Zahlen. */}
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:max-w-xs">
+            <HeizbedarfKachel
+              heizbedarf={data.heizbedarf}
+              testId="analyse-wetter-heizbedarf"
+            />
+          </div>
           <Stand stand={data.stand} />
           {data.wetter.length === 0 ? (
             <p
@@ -100,7 +117,7 @@ export function AnalyseWetterEnergie({ bereich }: { bereich: AnalyseBereich }) {
           <Signatur
             signatur={data.signatur}
             stand={data.stand}
-            einheit={data.index_einheit}
+            thermostate={data.heizbedarf.thermostate}
           />
           <p
             className="text-text-tertiary mt-6 text-xs"
@@ -267,35 +284,84 @@ function Wetterdiagramm({ daten }: { daten: WetterEnergie }) {
 function Signatur({
   signatur,
   stand,
-  einheit,
+  thermostate,
 }: {
   signatur: Energiesignatur | null;
   stand: Wetterstand;
-  einheit: string;
+  thermostate: number;
 }) {
-  if (signatur === null) {
+  /**
+   * Der Teiler: **Thermostate × 24 Stunden**.
+   *
+   * Er macht aus der internen Vergleichsgröße die mittlere
+   * Ventilöffnung in Prozent — und zwar als **feste** Zahl für alle
+   * Tage. Das ist der Grund, warum die Gerade mitgeht: eine lineare
+   * Umrechnung verschiebt Punkte und Gerade gleich, die Regression
+   * bleibt dieselbe, nur in anderer Einheit. Ein Teiler je Tag (etwa
+   * die tatsächliche Zahl der Messwerte) wäre eine **andere**
+   * Regression — die Gerade des Backends läge dann nicht mehr auf den
+   * Punkten (§5.53: nicht an zweiter Stelle nachrechnen).
+   */
+  const teiler = thermostate * 24;
+
+  if (signatur === null || teiler <= 0) {
     return (
       <div className="mt-6" data-testid="analyse-signatur-fehlt">
         <h3 className="text-text-primary text-base font-medium">
           Energiesignatur
         </h3>
         <p className="text-text-secondary mt-1 text-sm">
-          {stand.reicht
-            ? "Für diesen Zeitraum liegen keine Heiztage mit Messwerten vor — ohne Heiztage gibt es keine Gerade."
-            : `Sammelt Daten: ${stand.tage} von ${stand.min_tage} Tagen.`}
+          {teiler <= 0
+            ? "Kein Thermostat meldet — ohne Thermostate gibt es keine mittlere Ventilöffnung."
+            : stand.reicht
+              ? "Für diesen Zeitraum liegen keine Heiztage mit Messwerten vor — ohne Heiztage gibt es keine Gerade."
+              : `Sammelt Daten: ${stand.tage} von ${stand.min_tage} Tagen.`}
         </p>
       </div>
     );
   }
 
+  /** Auf eine Stelle gerundet — die Achse zeigt Prozent, nicht Nachkommastellen. */
+  const pct = (wert: number) => Math.round((wert / teiler) * 10) / 10;
   const punkte = signatur.punkte.map((p) => ({
     hgt: p.hgt,
-    index: p.index,
-    erwartet: p.erwartet,
+    ventil: pct(p.index),
     tag: p.tag,
     ausreisser: p.ausreisser,
   }));
   const ausreisser = signatur.punkte.filter((p) => p.ausreisser);
+
+  /**
+   * Die Gerade als **eigene Reihe mit zwei Punkten** — und mit dem
+   * Schlüssel `ventil`, denselben, den die Y-Achse führt.
+   *
+   * **Hier lag ein Fehler, und er war unsichtbar** (gefunden am
+   * 09.12.2026): Die Gerade stand als zweites `Scatter` mit
+   * `dataKey="erwartet"` da. In recharts bestimmt aber die **Achse** die
+   * Koordinaten eines `Scatter`; `dataKey` ist dort die Punktgröße. Der
+   * gestrichelte Pfad lief deshalb exakt durch die Messpunkte — er war
+   * die Verbindung der Punkte und nicht die Ausgleichsgerade. Beleg: der
+   * Pfad `M632.75,22 L898.167,45.8` traf genau die zwei
+   * Punktmittelpunkte. Bei zwei Tagen sieht das wie eine Gerade aus,
+   * bei einundzwanzig wie ein Zickzack — und in beiden Fällen stand die
+   * Linie nicht da, wo das Backend sie gerechnet hat.
+   *
+   * **Zwei Punkte, nicht einundzwanzig**, und sie sind nicht
+   * nachgerechnet: die Regression ist eine Gerade, also genügen die
+   * `erwartet`-Werte des kältesten und des mildesten Tages. Jeder
+   * Zwischenpunkt läge auf derselben Linie (§5.53 — eine Wahrheit, vom
+   * Backend).
+   */
+  const nachHgt = [...signatur.punkte].sort((a, b) => a.hgt - b.hgt);
+  const erster = nachHgt[0];
+  const letzter = nachHgt[nachHgt.length - 1];
+  const gerade =
+    erster === undefined || letzter === undefined || erster.hgt === letzter.hgt
+      ? []
+      : [
+          { hgt: erster.hgt, ventil: pct(erster.erwartet) },
+          { hgt: letzter.hgt, ventil: pct(letzter.erwartet) },
+        ];
 
   return (
     <div className="mt-6" data-testid="analyse-signatur">
@@ -303,11 +369,27 @@ function Signatur({
         Energiesignatur
       </h3>
       <p className="text-text-secondary mt-1 text-sm">
-        Heizbedarf in {einheit} über den Heizgradtagen, {signatur.tage} Tage.
-        Die Gerade steigt um {zahl(signatur.steigung, 2)} je Kelvintag.
+        Ø Ventilöffnung über den Heizgradtagen, {signatur.tage} Tage. Die
+        Gerade steigt um {zahl(signatur.steigung / teiler, 2)} Prozentpunkte
+        je Kelvintag.
+      </p>
+      {/* Bis zum 09.12.2026 stand hier die interne Vergleichsgröße
+          („Ventilstunden-%"), mit der Begründung, die Gerade sei auf sie
+          gelegt. Das stimmte und war trotzdem die falsche Antwort: die
+          Achse blieb die einzige Stelle der Oberfläche mit einer Einheit,
+          die niemand lesen kann. Der feste Teiler oben löst beides — die
+          Gerade geht mit, und das Bild spricht dieselbe Sprache wie die
+          Kachel darüber. */}
+      <p className="text-text-tertiary mt-1 text-xs">
+        Prozent heißt: so weit stand ein Ventil im Mittel offen, gerechnet
+        über {thermostate} {thermostate === 1 ? "Thermostat" : "Thermostate"}{" "}
+        und 24 Stunden. Dieselbe Größe wie in der Kachel oben.
       </p>
       <ChartContainer testId="analyse-signatur-chart">
-        <ScatterChart margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
+        {/* `ComposedChart` und nicht `ScatterChart`: nur so darf eine
+            `Line` mit **eigenen** Daten neben dem Streubild stehen, und
+            nur so geht die Y-Achse über beide Reihen (siehe `gerade`). */}
+        <ComposedChart margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
           <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
           <XAxis
             type="number"
@@ -319,8 +401,9 @@ function Signatur({
           />
           <YAxis
             type="number"
-            dataKey="index"
-            name="Heizbedarf"
+            dataKey="ventil"
+            name="Ø Ventilöffnung"
+            unit=" %"
             width={64}
             tick={{ fill: "var(--color-text-tertiary)", fontSize: 12 }}
             stroke="var(--color-border)"
@@ -344,22 +427,20 @@ function Signatur({
               />
             ))}
           </Scatter>
-          {/* Die Gerade als zweite Reihe über denselben Punkten: ihre
-              Y-Werte sind die erwarteten, und damit liegt sie genau da,
-              wo das Backend sie gerechnet hat — nicht an einer zweiten,
-              hier nachgerechneten Stelle (§5.53). */}
-          <Scatter
+          <Line
             name="erwartet"
-            data={[...punkte].sort((a, b) => a.hgt - b.hgt)}
-            dataKey="erwartet"
-            line={{
-              stroke: "var(--color-text-tertiary)",
-              strokeDasharray: "5 3",
-            }}
-            shape={() => <g />}
+            data={gerade}
+            dataKey="ventil"
+            type="linear"
+            dot={false}
+            activeDot={false}
+            stroke="var(--color-text-tertiary)"
+            strokeDasharray="5 3"
+            strokeWidth={2}
+            isAnimationActive={false}
             legendType="line"
           />
-        </ScatterChart>
+        </ComposedChart>
       </ChartContainer>
       {ausreisser.length > 0 ? (
         <p

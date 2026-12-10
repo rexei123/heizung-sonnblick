@@ -15,9 +15,14 @@ import { test, expect, type Page, type Route } from "./fixtures";
  *    hat, und holt danach neu. Eine von Hand gepflegte Liste wäre eine
  *    zweite Wahrheit neben der Antwort.
  * 4. Ein Fall **ohne Wertepaar** zeigt keines — eine Zahl wäre erfunden.
- * 5. Die Kachel ist **admin-only** und verschwindet beim Mitarbeiter
- *    ganz, statt leer dazustehen. Beide Rollen ausdrücklich, nicht über
- *    den Standard der Hülle (`fixtures.ts`).
+ * 5. Die Kachel ist **admin-only**: beim Mitarbeiter ist sie **gar nicht
+ *    da** — kein Rahmen, keine Überschrift, kein Hinweis —, und die
+ *    Anfrage geht nicht hinaus. Am 08.12.2026 stand hier kurz ein
+ *    Hinweis „Tipps sehen nur Administratoren"; der Betreiber hat ihn am
+ *    09.12.2026 gestrichen, die Entscheidung vom 05.12. steht. Geprüft
+ *    wird deshalb auch, dass dieser Satz **nicht** erscheint — sonst
+ *    bliebe der Test grün, wenn ihn jemand wieder einbaut. Beide Rollen
+ *    ausdrücklich, nicht über den Standard der Hülle (`fixtures.ts`).
  * 6. **„Einstellung öffnen" führt auf die Seite, die die Antwort nennt** —
  *    geprüft am `href`, nicht am Text. Ein Knopf mit richtiger
  *    Beschriftung und falschem Ziel sieht gut aus und ist der Fehler.
@@ -69,6 +74,9 @@ const FALL_MIT_PAAR = {
     { text: "202", room_id: null },
   ],
   zahlen: { drehungen: "6", dominanz_pct: "100", median_delta_k: "1.0" },
+  // Eine Gruppen-Regel hat keine Posten: der Befund ist selbst die
+  // Aussage ueber viele Zimmer (09.12.2026).
+  posten: [],
   weggeklickt: false,
   weggeklickt_am: null,
   wieder_seit: null,
@@ -99,6 +107,7 @@ const FALL_OHNE_PAAR = {
   tage_in_folge: null,
   betroffene: [{ text: "204", room_id: 12 }],
   zahlen: { anteil_limit_pct: "62" },
+  posten: [],
   weggeklickt: false,
   weggeklickt_am: null,
   wieder_seit: null,
@@ -149,6 +158,57 @@ const FALL_WEGGEKLICKT = {
  * der Test würde §5.77 behaupten, ohne es zu prüfen — dieselbe Probe wie
  * „einmal mit einem anderen Wert" in §5.59.
  */
+/**
+ * Die Sammelkarte: **eine** Karte, sieben Zimmer darunter (09.12.2026).
+ *
+ * Am Produktivstand standen hier 23 solche Karten mit demselben Satz.
+ * Geprueft wird deshalb beides: dass der Titel die Zahl nennt, und dass
+ * die Zimmer aufklappbar darunter stehen — mit ihren eigenen Zahlen und
+ * in der Reihenfolge, die das Backend geschickt hat.
+ *
+ * Das letzte Zimmer hat **keine** Kennung. Auch eine Sammelkarte kann ein
+ * umbenanntes Zimmer enthalten, und dann ist der Text ein Text.
+ */
+const FALL_SAMMEL = {
+  regel: "frei_ventil_offen",
+  schluessel: "frei_ventil_offen:alle",
+  nummer: 12,
+  titel: "Frei, aber Ventil offen: 7 Zimmer",
+  befund:
+    "7 von 30 Zimmern im Haus. Am deutlichsten: 104 war 31 Stunden frei, " +
+    "das Ventil stand dabei offen.",
+  vorschlag: {
+    text: "Abreise-Nachlauf pruefen.",
+    ziel: null,
+    alt: null,
+    neu: null,
+    ziel_art: null,
+    ziel_id: null,
+  },
+  kategorie: "sparen",
+  umfang: "zimmer",
+  zimmer: 7,
+  zimmer_gesamt: 30,
+  anteil_pct: 23,
+  tage_in_folge: 3,
+  // Leer, weil die Zimmer in `posten` stehen — nicht zweimal.
+  betroffene: [],
+  zahlen: {},
+  posten: [
+    { text: "104", room_id: 41, zahlen: { stunden: "31" } },
+    { text: "103", room_id: 42, zahlen: { stunden: "22" } },
+    { text: "310", room_id: 43, zahlen: { stunden: "19" } },
+    { text: "205", room_id: 44, zahlen: { stunden: "14" } },
+    { text: "206", room_id: 45, zahlen: { stunden: "12" } },
+    { text: "207", room_id: 46, zahlen: { stunden: "9" } },
+    { text: "12a", room_id: null, zahlen: { stunden: "8" } },
+  ],
+  weggeklickt: false,
+  weggeklickt_am: null,
+  wieder_seit: null,
+  tipp_faehig: false,
+};
+
 const AUFFAELLIG = {
   von: "2026-11-26",
   bis: "2026-12-05",
@@ -156,7 +216,12 @@ const AUFFAELLIG = {
   zimmer_gesamt: 30,
   min_zimmer: 6,
   min_anteil_pct: "25",
-  auffaelligkeiten: [FALL_MIT_PAAR, FALL_OHNE_PAAR, FALL_OHNE_KNOPF],
+  auffaelligkeiten: [
+    FALL_MIT_PAAR,
+    FALL_OHNE_PAAR,
+    FALL_OHNE_KNOPF,
+    FALL_SAMMEL,
+  ],
   wartend: [
     {
       schluessel: "kaelte_hoch",
@@ -167,6 +232,9 @@ const AUFFAELLIG = {
     },
   ],
   weggeklickt_gesamt: 1,
+  // Nicht rund und nicht jetzt: eine getippte Uhrzeit in der Oberflaeche
+  // waere von einer gelesenen nicht zu unterscheiden.
+  berechnet_am: "2026-12-05T13:37:00Z",
 };
 
 const AUFFAELLIG_MIT_WEGGEKLICKTEN = {
@@ -175,6 +243,7 @@ const AUFFAELLIG_MIT_WEGGEKLICKTEN = {
     FALL_MIT_PAAR,
     FALL_OHNE_PAAR,
     FALL_OHNE_KNOPF,
+    FALL_SAMMEL,
     FALL_WEGGEKLICKT,
   ],
 };
@@ -196,6 +265,7 @@ const TIPPS = {
   ],
   hoechstzahl: 4,
   min_tage_folge: 5,
+  berechnet_am: "2026-12-05T13:37:00Z",
 };
 
 const HAUS_LEER = {
@@ -237,7 +307,11 @@ async function mock(page: Page): Promise<{ posts: unknown[] }> {
     (r: Route) => {
       const mit =
         new URL(r.request().url()).searchParams.get("weggeklickte") === "true";
-      return json(r, mit ? AUFFAELLIG_MIT_WEGGEKLICKTEN : AUFFAELLIG);
+      // Die Huelle: `{ stand: ... }`. `stand: null` heisst „wird noch
+      // gerechnet" und hat seinen eigenen Test weiter unten.
+      return json(r, {
+        stand: mit ? AUFFAELLIG_MIT_WEGGEKLICKTEN : AUFFAELLIG,
+      });
     },
   );
   return { posts };
@@ -262,6 +336,94 @@ test.describe("Analyse: Auffälligkeiten", () => {
     // Die drei Umfänge ohne Schranke werden genannt — sonst sieht die
     // Einzelzimmer-Regel wie ein Verstoß gegen die Schranke aus.
     await expect(schranke).toContainText("Einzelne Zimmer");
+  });
+
+  test("der Stand der Rechnung steht über der Liste", async ({ page }) => {
+    await mock(page);
+    await oeffne(page);
+
+    // 13:37 UTC ist 14:37 in Europe/Vienna (Winterzeit) — die Oberfläche
+    // rechnet um, und der Test prüft das mit, statt die UTC-Zahl zu
+    // erwarten (§5.65).
+    await expect(page.getByTestId("auffaelligkeiten-stand")).toContainText(
+      "Stand: 14:37",
+    );
+  });
+
+  test("ohne Stand steht da, dass gerechnet wird — nicht, dass nichts ist", async ({
+    page,
+  }) => {
+    await page.route(/.*\/api\/v1\/analyse\/haus(\?.*)?$/, (r: Route) =>
+      json(r, HAUS_LEER),
+    );
+    await page.route(
+      /.*\/api\/v1\/analyse\/auffaelligkeiten(\?.*)?$/,
+      (r: Route) => json(r, { stand: null }),
+    );
+    await oeffne(page);
+
+    await expect(
+      page.getByTestId("auffaelligkeiten-wird-berechnet"),
+    ).toContainText("werden gerade berechnet");
+    // Und **nicht** der Satz, der eine Aussage über das Haus macht.
+    await expect(page.getByTestId("auffaelligkeiten-leer")).toHaveCount(0);
+    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(0);
+  });
+
+  test("eine Sammelkarte nennt die Zahl und klappt die Zimmer auf", async ({
+    page,
+  }) => {
+    await mock(page);
+    await oeffne(page);
+
+    const sammel = karte(page, "frei_ventil_offen");
+    await expect(sammel).toHaveCount(1);
+    await expect(sammel).toContainText("Frei, aber Ventil offen: 7 Zimmer");
+
+    // **Zugeklappt als Vorgabe.** Die Zeilen sind im Markup, aber nicht
+    // sichtbar — sieben Zeilen im Normalfall wären dasselbe Problem wie
+    // sieben Karten.
+    const zeilen = sammel.getByTestId("auffaelligkeit-posten-zeile");
+    await expect(zeilen.first()).toBeHidden();
+
+    await sammel
+      .getByTestId("auffaelligkeit-posten")
+      .locator("summary")
+      .click();
+
+    await expect(zeilen).toHaveCount(7);
+    await expect(zeilen.first()).toBeVisible();
+    // Die Reihenfolge kommt aus der Antwort: 31 Stunden oben, 8 unten.
+    await expect(zeilen.first()).toContainText("104");
+    await expect(zeilen.first()).toContainText("stunden: 31");
+    await expect(zeilen.last()).toContainText("12a");
+
+    // Sechs Links, nicht sieben: „12a" hat keine Kennung und bleibt Text.
+    await expect(sammel.getByTestId("auffaelligkeit-posten-link")).toHaveCount(
+      6,
+    );
+    await expect(
+      sammel.getByTestId("auffaelligkeit-posten-link").first(),
+    ).toHaveAttribute("href", "/zimmer/41");
+  });
+
+  test("eine Sammelkarte wird als Ganzes weggeklickt", async ({ page }) => {
+    const { posts } = await mock(page);
+    await oeffne(page);
+
+    await karte(page, "frei_ventil_offen")
+      .getByTestId("auffaelligkeit-wegklicken")
+      .click();
+
+    await expect.poll(() => posts.length).toBe(1);
+    // Der Schlüssel der **Karte**, und der Zimmerstand, der sie
+    // wiederkommen lässt — nicht ein einzelnes Zimmer.
+    expect(posts[0]).toEqual({
+      regel: "frei_ventil_offen",
+      schluessel: "frei_ventil_offen:alle",
+      zimmer: 7,
+      anteil_pct: 23,
+    });
   });
 
   test("eine wartende Regel steht mit Namen da", async ({ page }) => {
@@ -320,7 +482,9 @@ test.describe("Analyse: Auffälligkeiten", () => {
 
   /** Eine Karte über ihre Regel — `data-regel` sitzt auf der Karte selbst. */
   function karte(page: Page, regel: string) {
-    return page.locator(`[data-testid="auffaelligkeit"][data-regel="${regel}"]`);
+    return page.locator(
+      `[data-testid="auffaelligkeit"][data-regel="${regel}"]`,
+    );
   }
 
   test("der Knopf führt auf die Seite, die die Antwort nennt", async ({
@@ -398,11 +562,11 @@ test.describe("Analyse: Auffälligkeiten", () => {
     await expect(
       page.getByTestId("auffaelligkeiten-weggeklickt-hinweis"),
     ).toContainText("1 weggeklickt");
-    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(3);
+    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(4);
 
     await page.getByTestId("auffaelligkeiten-filter-weggeklickt").click();
 
-    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(4);
+    await expect(page.getByTestId("auffaelligkeit")).toHaveCount(5);
     const zeile = page
       .getByTestId("auffaelligkeit")
       .filter({ hasText: "Zimmer 310 ist frei und zu warm" });
@@ -433,7 +597,10 @@ test.describe("Tipps-Kachel", () => {
    * der nichts geprüft hat (§5.55-Familie).
    */
   function mockDashboard(page: Page): { abrufe: number; posts: unknown[] } {
-    const zaehler: { abrufe: number; posts: unknown[] } = { abrufe: 0, posts: [] };
+    const zaehler: { abrufe: number; posts: unknown[] } = {
+      abrufe: 0,
+      posts: [],
+    };
     void page.route("**/api/v1/dashboard/kpi", (r: Route) =>
       r.fulfill({ status: 500, body: "" }),
     );
@@ -486,10 +653,9 @@ test.describe("Tipps-Kachel", () => {
       "22,0 °C → 23,0 °C",
     );
     // Die drei Wege der Spezifikation D: Einstellung, Details, Wegklicken.
-    await expect(kachel.getByTestId("tipps-kachel-einstellung")).toHaveAttribute(
-      "href",
-      "/raumtypen",
-    );
+    await expect(
+      kachel.getByTestId("tipps-kachel-einstellung"),
+    ).toHaveAttribute("href", "/raumtypen");
     await expect(kachel.getByTestId("tipps-kachel-details")).toHaveAttribute(
       "href",
       "/analyse?unterreiter=auffaelligkeiten",
@@ -555,13 +721,16 @@ test.describe("Tipps-Kachel", () => {
     );
     await page.goto("/");
 
-    // Die Seite steht, die Kachel fehlt ganz — nicht leer, nicht rot.
+    // Die Seite steht — die Kachel fehlt, nicht das Dashboard.
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     // **Erst warten, dann die Abwesenheit behaupten.** `networkidle` ist
     // hier richtig und nicht bequem: geprüft wird, dass etwas **nicht**
     // passiert, und das ist erst entschieden, wenn die Seite still ist.
     await page.waitForLoadState("networkidle");
+    // Gar nichts: kein Rahmen, keine Überschrift, kein Hinweis, keine Zeile.
     await expect(page.getByTestId("tipps-kachel")).toHaveCount(0);
+    await expect(page.getByTestId("tipps-kachel-zeile")).toHaveCount(0);
+    await expect(page.getByText("nur Administratoren")).toHaveCount(0);
     // Das Gate wirkt vor dem Abruf: die Anfrage geht nicht hinaus.
     expect(zaehler.abrufe).toBe(0);
   });

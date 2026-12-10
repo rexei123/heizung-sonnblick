@@ -224,6 +224,10 @@ export const test = basis.extend<{
    * einem Tipp darin würde ihnen eine Kachel unterschieben, auf die sie
    * nicht gefasst sind.
    *
+   * Der Zeitpunkt gehoert dazu, seit der Durchgang im Hintergrund laeuft:
+   * ohne ihn sagt die Kachel „wird berechnet" und ist damit **nicht**
+   * leer (siehe `tipps-kachel.tsx`).
+   *
    * Die beiden Zahlen sind die Vorgaben des Backends
    * (`tipps_max`, `tipps_min_tage_folge` in `config.py`), damit der
    * Standard die Wirklichkeit abbildet und nicht eine Bequemlichkeit.
@@ -242,7 +246,16 @@ export const test = basis.extend<{
         route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ tipps: [], hoechstzahl: 3, min_tage_folge: 3 }),
+          body: JSON.stringify({
+            tipps: [],
+            hoechstzahl: 3,
+            min_tage_folge: 3,
+            // Ein Zeitpunkt und nicht `null`: `null` heisst „wird noch
+            // gerechnet" und gibt der Kachel einen Text, also eine Hoehe
+            // im Raster (09.12.2026). Der unauffaellige Zustand ist
+            // „gerechnet, nichts gefunden" — darum geht es hier.
+            berechnet_am: "2026-12-09T08:07:00Z",
+          }),
         }),
       );
       await use();

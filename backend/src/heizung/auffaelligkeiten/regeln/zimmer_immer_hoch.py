@@ -22,6 +22,8 @@ es geht (``dienst``).
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Aufenthalt, Datenlage, Gastdrehung
 from heizung.auffaelligkeiten.helfer import kelvin, median, tage_in_folge
@@ -82,6 +84,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=None,
                 tage_in_folge=tage_in_folge(d.tag for d in betroffen),
                 betroffene=(zimmer.nummer,),
+                schwere=Decimal(kette),
                 zahlen={
                     "gaeste_in_folge": str(kette),
                     "drehungen": str(len(betroffen)),
