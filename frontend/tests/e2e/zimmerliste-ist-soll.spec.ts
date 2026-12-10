@@ -128,10 +128,10 @@ test.describe("Zimmerübersicht — Ist und Soll", () => {
     await expect(kopf.filter({ hasText: /^Soll$/ })).toBeVisible();
     await expect(kopf).toHaveCount(8);
 
-    await expect(page.getByTestId("ist-101")).toHaveText("19.5 °C");
-    await expect(page.getByTestId("soll-101")).toHaveText("22.0 °C");
-    await expect(page.getByTestId("ist-103")).toHaveText("23.4 °C");
-    await expect(page.getByTestId("soll-103")).toHaveText("21.0 °C");
+    await expect(page.getByTestId("ist-101")).toHaveText("19,5 °C");
+    await expect(page.getByTestId("soll-101")).toHaveText("22,0 °C");
+    await expect(page.getByTestId("ist-103")).toHaveText("23,4 °C");
+    await expect(page.getByTestId("soll-103")).toHaveText("21,0 °C");
   });
 
   test("hervorhebung_nur_bei_mehr_als_zwei_grad_darunter", async ({ page }) => {
@@ -169,11 +169,11 @@ test.describe("Zimmerübersicht — Ist und Soll", () => {
 
     // Der Soll steht trotzdem, wo es ihn gibt: er hängt am Zimmer, nicht
     // an der Zone.
-    await expect(page.getByTestId("soll-104")).toHaveText("21.0 °C");
-    await expect(page.getByTestId("soll-105")).toHaveText("20.0 °C");
+    await expect(page.getByTestId("soll-104")).toHaveText("21,0 °C");
+    await expect(page.getByTestId("soll-105")).toHaveText("20,0 °C");
 
     // Und ein fehlender Wert ist kein Fehler.
-    await expect(page.getByTestId("ist-106")).toHaveText("18.0 °C");
+    await expect(page.getByTestId("ist-106")).toHaveText("18,0 °C");
     expect(konsole).toEqual([]);
   });
 
@@ -185,8 +185,8 @@ test.describe("Zimmerübersicht — Ist und Soll", () => {
     // der `/auth/me`-Antwort).
     await expect(page.getByText("Mitarbeiter", { exact: true })).toBeVisible();
 
-    await expect(page.getByTestId("ist-101")).toHaveText("19.5 °C");
-    await expect(page.getByTestId("soll-101")).toHaveText("22.0 °C");
+    await expect(page.getByTestId("ist-101")).toHaveText("19,5 °C");
+    await expect(page.getByTestId("soll-101")).toHaveText("22,0 °C");
     await expect(page.getByTestId("ist-101")).toHaveClass(/text-info/);
 
     // Nur lesend: die Spalten tragen keine Schaltfläche.

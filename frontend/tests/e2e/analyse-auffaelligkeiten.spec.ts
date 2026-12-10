@@ -330,12 +330,23 @@ test.describe("Analyse: Auffälligkeiten", () => {
     await expect(page.getByTestId("auffaelligkeiten-fenster")).toContainText(
       "9 Tage",
     );
+    // **Hinter dem ⓘ** seit dem 10.12.2026: zugeklappt steht der Satz
+    // nicht da, ein Klick holt ihn. Geprüft wird beides — ein Hinweis,
+    // der sich nicht öffnen lässt, wäre schlimmer als ein langer Absatz.
     const schranke = page.getByTestId("auffaelligkeiten-schranke");
-    await expect(schranke).toContainText("6 Zimmern");
-    await expect(schranke).toContainText("25 %");
+    await expect(schranke).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("auffaelligkeiten-schranke-text")).toHaveCount(
+      0,
+    );
+
+    await schranke.click();
+
+    const text = page.getByTestId("auffaelligkeiten-schranke-text");
+    await expect(text).toContainText("6 Zimmern");
+    await expect(text).toContainText("25 %");
     // Die drei Umfänge ohne Schranke werden genannt — sonst sieht die
     // Einzelzimmer-Regel wie ein Verstoß gegen die Schranke aus.
-    await expect(schranke).toContainText("Einzelne Zimmer");
+    await expect(text).toContainText("Einzelne Zimmer");
   });
 
   test("der Stand der Rechnung steht über der Liste", async ({ page }) => {
@@ -433,8 +444,10 @@ test.describe("Analyse: Auffälligkeiten", () => {
     const wartend = page.getByTestId("auffaelligkeiten-wartend");
     await expect(wartend).toContainText("Eine Kältewelle wird überdreht");
     await expect(wartend).toContainText("11 von 30 Tagen");
-    // Der Unterschied, um den es geht.
-    await expect(wartend).toContainText("sagen nichts");
+    // Der Unterschied, um den es geht — seit dem 10.12.2026 in der Zeile
+    // selbst und nicht mehr als Absatz darüber („Sie sagen nicht, dass
+    // alles in Ordnung ist" hat der Betreiber gestrichen).
+    await expect(wartend).toContainText("wartet auf Wetterdaten");
   });
 
   test("ein Fall ohne Wertepaar zeigt keines", async ({ page }) => {
@@ -645,9 +658,13 @@ test.describe("Tipps-Kachel", () => {
     await page.goto("/");
 
     const kachel = page.getByTestId("tipps-kachel");
-    // Höchstzahl und Tagesgrenze aus der Antwort, nicht getippt.
-    await expect(kachel).toContainText("Höchstens 4");
-    await expect(kachel).toContainText("mindestens 5 Tagen");
+    // Höchstzahl und Tagesgrenze aus der Antwort, nicht getippt — und
+    // seit dem 10.12.2026 hinter dem ⓘ (der Absatz war länger als die
+    // Tipps darunter).
+    await kachel.getByTestId("tipps-kachel-erklaerung").click();
+    const erklaerung = page.getByTestId("tipps-kachel-erklaerung-text");
+    await expect(erklaerung).toContainText("Höchstens 4");
+    await expect(erklaerung).toContainText("mindestens 5 Tagen");
     await expect(kachel).toContainText("Suite wird tagsüber hochgedreht");
     await expect(kachel.getByTestId("tipps-kachel-wertepaar")).toContainText(
       "22,0 °C → 23,0 °C",
@@ -665,15 +682,18 @@ test.describe("Tipps-Kachel", () => {
       "/analyse?unterreiter=auffaelligkeiten",
     );
     /**
-     * **Genau ein Knopf je Zeile, und das ist das Wegklicken.**
+     * **Zwei Knöpfe, und keiner von beiden stellt etwas.**
      *
      * Die Spezifikation verbietet die Änderung aus der Kachel. „Kein
      * Knopf" wäre dafür die einfache Prüfung gewesen und ist seit dem
-     * 06.12.2026 falsch — es gibt einen. Also wird gezählt: ein Knopf, und
-     * zwar der. Ein Sollwert-Steller würde hier als zweiter auffallen.
+     * 06.12.2026 falsch — es gibt das Wegklicken. Seit dem 10.12.2026 gibt
+     * es zusätzlich das ⓘ am Kopf. Gezählt wird deshalb weiter, und zwar
+     * genau: zwei, und beide namentlich. Ein Sollwert-Steller würde als
+     * dritter auffallen.
      */
-    await expect(kachel.getByRole("button")).toHaveCount(1);
+    await expect(kachel.getByRole("button")).toHaveCount(2);
     await expect(kachel.getByTestId("tipps-kachel-wegklicken")).toHaveCount(1);
+    await expect(kachel.getByTestId("tipps-kachel-erklaerung")).toHaveCount(1);
     // Die Gegenprobe zum Mitarbeiter-Fall: hier geht die Anfrage hinaus.
     expect(zaehler.abrufe).toBeGreaterThan(0);
   });

@@ -63,9 +63,9 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        "Ursache klaeren, nicht den Frei-Wert senken: eine laufende "
-                        "Uebersteuerung, eine Sperre, ein Geraet das nicht "
-                        "schliesst — oder Waerme vom Nachbarzimmer, dann ist nichts "
+                        "Ursache klären, nicht den Frei-Wert senken: eine laufende "
+                        "Übersteuerung, eine Sperre, ein Gerät das nicht "
+                        "schließt — oder Wärme vom Nachbarzimmer, dann ist nichts "
                         "zu tun."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",

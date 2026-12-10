@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
+from heizung.auffaelligkeiten.helfer import zahl
 from heizung.config import get_settings
 
 SCHLUESSEL = "batterien_schwach"
@@ -47,14 +48,14 @@ def pruefe(lage: Datenlage) -> list[Befund]:
             titel="Mehrere Batterien gleichzeitig schwach",
             befund=(
                 f"{len(schwach)} Thermostate liegen im 24-Stunden-Median bei "
-                f"hoechstens {settings.battery_ok_min_v} Volt, das niedrigste bei "
-                f"{niedrigster} Volt."
+                f"höchstens {zahl(settings.battery_ok_min_v)} Volt, das niedrigste "
+                f"bei {zahl(niedrigster)} Volt."
             ),
             vorschlag=Vorschlag(
                 text=(
-                    "Sammeltausch einplanen: ein Gang durchs Haus statt fuenf "
+                    "Sammeltausch einplanen: ein Gang durchs Haus statt fünf "
                     "einzelner. Getauscht wird nach der Betriebsregel — bei drei "
-                    "Stunden Funkstille sofort, sonst beim naechsten Rundgang."
+                    "Stunden Funkstille sofort, sonst beim nächsten Rundgang."
                 ),
                 ziel="Batterietausch",
                 # Die Liste und nicht ein Geraet: der Vorschlag ist

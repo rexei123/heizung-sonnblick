@@ -51,11 +51,11 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        "Heizkoerper entlueften, danach Rueckfluss und Vorlauf "
-                        "pruefen. Den Sollwert anzuheben hilft nicht: das Ventil "
+                        "Heizkörper entlüften, danach Rückfluss und Vorlauf "
+                        "prüfen. Den Sollwert anzuheben hilft nicht: das Ventil "
                         "ist schon offen."
                     ),
-                    ziel=f"Heizkoerper Zimmer {zeile.zimmer}",
+                    ziel=f"Heizkörper Zimmer {zeile.zimmer}",
                     ziel_art=ZielArt.GERAET,
                     ziel_id=zeile.device_id,
                 ),

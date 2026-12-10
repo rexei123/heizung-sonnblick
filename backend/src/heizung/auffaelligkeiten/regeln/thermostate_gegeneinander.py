@@ -94,15 +94,15 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     f"In {len(gegen)} von {len(gemeinsam)} gemeinsamen Stunden "
                     f"({anteil} Prozent) stand in Zimmer {zimmer.nummer} ein "
                     f"Thermostat mindestens {settings.gegenlauf_offen_pct} Prozent "
-                    f"offen, waehrend ein anderes hoechstens "
+                    f"offen, während ein anderes höchstens "
                     f"{settings.gegenlauf_zu_pct} Prozent offen war — in derselben "
                     "Heizzone und beim selben Sollwert."
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        "Platzierung pruefen: steht ein Fuehler in der Sonne, hinter "
+                        "Platzierung prüfen: steht ein Fühler in der Sonne, hinter "
                         "einem Vorhang oder in einer Nische. Solange die beiden "
-                        "verschiedene Raeume messen, hilft keine Einstellung."
+                        "verschiedene Räume messen, hilft keine Einstellung."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
                     ziel_art=ZielArt.ZIMMER,

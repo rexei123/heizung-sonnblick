@@ -69,11 +69,13 @@ import { useState, type ReactNode } from "react";
 
 import { EinstellungOeffnen } from "@/components/patterns/einstellung-oeffnen";
 import { AnalyseFehler } from "@/components/patterns/analyse-zustand";
-import { Button } from "@/components/ui/button";
+import { InfoHinweis } from "@/components/patterns/info-hinweis";
+import { WegklickenKnopf } from "@/components/patterns/wegklicken-knopf";
 import { useAuth } from "@/contexts/auth-context";
 import { fetchTipps, wegklicken, type Tipp } from "@/lib/api/analyse";
 import { fehlerText } from "@/lib/api/fehler";
 import { darfKonfigurationAendern } from "@/lib/auth/rechte";
+import { formatTemperature } from "@/lib/format";
 
 /** Dorthin führen „Details" und „Alle Auffälligkeiten". */
 const REITER = "/analyse?unterreiter=auffaelligkeiten";
@@ -81,8 +83,9 @@ const REITER = "/analyse?unterreiter=auffaelligkeiten";
 /** Das Wertepaar, oder nichts — eine erfundene Zahl wäre schlimmer. */
 function wertepaar(alt: number | null, neu: number | null): string | null {
   if (alt === null || neu === null) return null;
-  const f = (w: number) => `${w.toFixed(1).replace(".", ",")} °C`;
-  return `${f(alt)} → ${f(neu)}`;
+  // Dieselbe Funktion wie in der Karte (`lib/format`): das Dezimalkomma
+  // gehört an eine Stelle, nicht in jede Komponente (10.12.2026).
+  return `${formatTemperature(alt)} → ${formatTemperature(neu)}`;
 }
 
 export function TippsKachel() {
@@ -214,12 +217,19 @@ export function TippsKachel() {
               lightbulb
             </span>
             Tipps
+            {/* Die Erklärzeile stand als eigener Absatz unter der
+                Überschrift und war länger als die Tipps selbst; sie steht
+                seit dem 10.12.2026 hinter dem Symbol. Die Zahlen kommen
+                weiter aus der Antwort (§5.77). */}
+            <InfoHinweis
+              beschriftung="Was in dieser Kachel steht"
+              testId="tipps-kachel-erklaerung"
+            >
+              Höchstens {data.hoechstzahl}, und nur was seit mindestens{" "}
+              {data.min_tage_folge} Tagen in Folge besteht. Vorschläge — die
+              Kachel ändert nichts.
+            </InfoHinweis>
           </h2>
-          <p className="text-text-secondary mt-1 text-sm">
-            Höchstens {data.hoechstzahl}, und nur was seit mindestens{" "}
-            {data.min_tage_folge} Tagen in Folge besteht. Vorschläge — die
-            Kachel ändert nichts.
-          </p>
         </div>
         <Link
           href={REITER as never}
@@ -299,24 +309,21 @@ function Zeile({
       data-testid="tipps-kachel-zeile"
       data-regel={tipp.regel}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      {/* Kein `flex-wrap`: der Befundtext ist lang, und mit Umbruch
+          rutscht das × unter den Text statt in die Ecke. `min-w-0`
+          am Textblock laesst ihn schrumpfen, `shrink-0` am Knopf
+          haelt ihn ganz. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <p className="text-text-primary text-sm font-medium">{tipp.titel}</p>
           <p className="text-text-secondary mt-1 text-sm">{tipp.befund}</p>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
+        <WegklickenKnopf
+          titel={tipp.titel}
           disabled={arbeitet}
           onClick={() => onWegklicken(tipp)}
-          aria-label={`„${tipp.titel}“ wegklicken`}
-          data-testid="tipps-kachel-wegklicken"
-        >
-          <span className="material-symbols-outlined text-base" aria-hidden>
-            close
-          </span>
-          Wegklicken
-        </Button>
+          testId="tipps-kachel-wegklicken"
+        />
       </div>
       <p className="text-text-secondary mt-1 text-sm">
         {tipp.vorschlag.ziel ? (

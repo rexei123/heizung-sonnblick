@@ -119,9 +119,58 @@ export function formatCalendarDate(value: string | null | undefined): string {
   return `${m[3]}.${m[2]}.${m[1]}`;
 }
 
+/**
+ * Eine Zahl **in einem Satz**: Dezimalkomma, keine leeren Stellen.
+ *
+ * Die zentrale Stelle für Zahlen, die im Deutschen gelesen werden —
+ * Befund des Betreibers vom 10.12.2026: in der Oberfläche stand „8.00
+ * Stunden" und „4.2-fache", also der Punkt der Programmiersprache und
+ * eine Stelle, die nichts aussagt.
+ *
+ * `stellen` ist die **Obergrenze**, nicht die Vorschrift: 8 bleibt „8",
+ * 0,85 bleibt „0,85". Wer eine feste Zahl von Nachkommastellen braucht —
+ * eine Messreihe in einer Tabelle etwa, die untereinander stehen soll —
+ * nimmt `formatDezimal`.
+ *
+ * **Spiegel zum Backend.** `auffaelligkeiten/helfer.zahl` macht dasselbe
+ * für die Befundtexte, die dort entstehen. Zwei Stellen, eine Regel: wer
+ * die eine ändert, ändert die andere mit (§5.53 gilt für die Regel, nicht
+ * für den Code — eine gemeinsame Bibliothek für Python und TypeScript
+ * wäre mehr Apparat als die Sache wert).
+ */
+export function formatZahl(
+  v: number | null | undefined,
+  stellen = 1,
+): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+  // `toFixed` rundet, `parseFloat` wirft die leeren Stellen weg.
+  return String(parseFloat(v.toFixed(stellen))).replace(".", ",");
+}
+
+/**
+ * Eine Zahl mit **fester** Stellenzahl, Dezimalkomma.
+ *
+ * Für Messwerte, deren Genauigkeit zur Aussage gehört: „21,0 °C" ist ein
+ * Sollwert auf einem halben Grad, „21 °C" wäre eine gerundete Angabe.
+ * Für Zahlen in Fließtext ist `formatZahl` richtig.
+ */
+export function formatDezimal(
+  v: number | null | undefined,
+  stellen = 1,
+): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+  return v.toFixed(stellen).replace(".", ",");
+}
+
 export function formatTemperature(v: number | null | undefined): string {
   if (v === null || v === undefined) return "–";
-  return `${v.toFixed(1)} °C`;
+  return `${formatDezimal(v, 1)} °C`;
+}
+
+/** Eine Temperatur**differenz** in Kelvin, mit Vorzeichen. */
+export function formatKelvin(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "–";
+  return `${v > 0 ? "+" : ""}${formatZahl(v, 1)} K`;
 }
 
 export function formatPercent(v: number | null | undefined): string {

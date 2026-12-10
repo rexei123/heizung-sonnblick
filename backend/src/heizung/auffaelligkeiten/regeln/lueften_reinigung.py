@@ -50,20 +50,20 @@ def pruefe(lage: Datenlage) -> list[Befund]:
             Befund(
                 regel=SCHLUESSEL,
                 schluessel=f"{SCHLUESSEL}:{zimmer.room_id}",
-                titel=f"Zimmer {zimmer.nummer}: Lueften zur Reinigungszeit",
+                titel=f"Zimmer {zimmer.nummer}: Lüften zur Reinigungszeit",
                 befund=(
                     f"In Zimmer {zimmer.nummer} fiel die Temperatur an "
                     f"{len(tage)} von {len(stuerze)} beobachteten Tagen zwischen "
                     f"{settings.lueften_von_uhr} und {settings.lueften_bis_uhr} Uhr "
                     f"um mindestens {kelvin(settings.lueften_sturz_k)}, "
-                    f"im groessten Fall um {kelvin(groesster)}."
+                    f"im größten Fall um {kelvin(groesster)}."
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        "Mit dem Housekeeping abstimmen: waehrend der Reinigung "
+                        "Mit dem Housekeeping abstimmen: während der Reinigung "
                         "nicht heizen. Entweder das Fenster kurz halten oder das "
-                        "Zimmer fuer diese Zeit absenken — beides spart mehr als "
-                        "eine hoehere Vorlauftemperatur."
+                        "Zimmer für diese Zeit absenken — beides spart mehr als "
+                        "eine höhere Vorlauftemperatur."
                     ),
                     ziel=f"Zimmer {zimmer.nummer}",
                     ziel_art=ZielArt.ZIMMER,
@@ -110,7 +110,7 @@ def _stuerze_je_tag(stunden: list[Zimmerstunde]) -> dict[date, Decimal]:
 REGEL = Regel(
     schluessel=SCHLUESSEL,
     nummer=12,
-    titel="Lueften zur Reinigungszeit",
+    titel="Lüften zur Reinigungszeit",
     kategorie=Kategorie.SPAREN,
     umfang=Umfang.ZIMMER,
     pruefe=pruefe,

@@ -3,7 +3,7 @@ titel: Raumtypen
 kategorie: Die Seiten
 stichworte: Raumtyp, Vorlage, Grenzen, buchbar, Allgemeinbereich, wirksam, Wirksamkeit, Bad, Bad-Vorlage
 rollen: admin
-stand: 2026-11-02
+stand: 2026-12-10
 route: /raumtypen
 ---
 
@@ -32,7 +32,7 @@ unmittelbar, so wie bei einem Allgemeinbereich — nur auf einem anderen
 Weg.
 
 Befund vom 01.11.2026: die Seite zeigte dort die hausweiten Werte als
-wirksam, obwohl die Baeder der Vorlage folgen. Sie rechnete mit der Kette
+wirksam, obwohl die Bäder der Vorlage folgen. Sie rechnete mit der Kette
 für ein Zimmer **dieses Typs** — und so ein Zimmer gibt es nicht.
 
 ## Werte wirksam machen

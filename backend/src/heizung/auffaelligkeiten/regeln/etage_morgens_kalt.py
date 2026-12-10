@@ -79,7 +79,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 titel=f"{name} morgens kalt",
                 befund=(
                     f"An {len(treffer)} von {len(belegt_je_tag)} Morgen hat mindestens "
-                    f"die Haelfte der belegten Zimmer der {name} den Sollwert bis "
+                    f"die Hälfte der belegten Zimmer der {name} den Sollwert bis "
                     f"{settings.etage_morgens_bis_uhr} Uhr nicht erreicht — am "
                     f"{schlimmster.strftime('%d.%m.')} waren es "
                     f"{len(treffer[schlimmster])} von "
@@ -87,10 +87,10 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 ),
                 vorschlag=Vorschlag(
                     text=(
-                        f"Vorlauf und Strang der {name} pruefen lassen "
+                        f"Vorlauf und Strang der {name} prüfen lassen "
                         "(Installateur). Eine ganze Etage ist kein Zimmerproblem. "
-                        "Bis dahin hilft, die Nachtabsenkung dieser Etage frueher "
-                        "zu beenden — das verschiebt die Last, loest sie aber nicht."
+                        "Bis dahin hilft, die Nachtabsenkung dieser Etage früher "
+                        "zu beenden — das verschiebt die Last, löst sie aber nicht."
                     ),
                     ziel=f"Vorlauf {name}",
                     # Kein Knopf: Vorlauf und Strang sind Hydraulik und
