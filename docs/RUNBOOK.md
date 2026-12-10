@@ -14844,6 +14844,33 @@ docker exec -i deploy-db-1 psql -U heizung -d heizung -c \
 ein leeres Haus abgereist sind — der Vergleich der beiden Listen ist der
 Nachweis, nicht die Zahl allein.
 
+**Und die Kennzahl, die sinken muss.** Die widerrufene Zeile belegt, dass
+der Haken greift; sie sagt nicht, dass es im Haus wärmer oder kälter
+wird. Dafür steht der Unterreiter **Analyse → Auffälligkeiten**, und
+zwei Karten dort sind die Wirkung dieses Schalters:
+
+| Karte | Stand 09.12.2026, vor dem Schalter |
+|---|---|
+| „Heizt nach der Abreise weiter" (`nach_abreise_warm`) | **31 Zimmer** |
+| „Frei, aber Ventil offen" (`frei_ventil_offen`) | **23 Zimmer** |
+
+*ERWARTET:* Die Zimmerzahl beider Karten geht zurück — nicht auf null.
+Was bleibt, hat eine andere Ursache: ein Gerät, das den Sollwert nicht
+übernimmt, oder ein zu warm eingestellter Frei-Sollwert (Block 5 der
+Abfrage trennt das).
+
+**Der Stand von vorher gehört aufgeschrieben, bevor der Schalter kommt.**
+Die beiden Karten zeigen den heutigen Stand, nicht den von letzter
+Woche; ohne notierte Ausgangszahl ist hinterher nicht zu sagen, ob der
+Rückgang vom Schalter kommt oder vom Wetter. Die Zahlen oben sind die
+Messung des Betreibers vom 09.12.2026 — wer später einschaltet, nimmt
+eine eigene (§5.76: die Wirkung überwachen, nicht die Mechanik).
+
+Die Kachel **„Aktive Übersteuerungen"** auf dem Dashboard sinkt
+ebenfalls, und zwar sofort nach dem ersten Abreisetag. Sie ist der
+schnellere, aber schwächere Melder: sie zählt auch Übersteuerungen in
+belegten Zimmern, die hier nichts zu suchen haben.
+
 **Was dabei *nicht* passiert:** der Widerruf sendet nichts von sich aus.
 Er ändert den Sollwert der nächsten Engine-Bewertung, und die entscheidet
 über einen Downlink wie immer — mit Hysterese, Entprellen und Bestätigung
