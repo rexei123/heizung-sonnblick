@@ -94,5 +94,10 @@ REGEL = Regel(
     titel="Batterien gleichzeitig schwach",
     kategorie=Kategorie.TECHNIK,
     umfang=Umfang.GERAET,
+    # Diese Regel fasst **selbst** zusammen: „mehrere Batterien
+    # gleichzeitig schwach" ist ein Befund ueber viele Geraete und nicht
+    # einer je Geraet. Eine Buendelung daraus waere eine Karte mit einem
+    # einzigen Posten und einem schlechteren Titel (``Regel.buendelt``).
+    sammelt_selbst=True,
     pruefe=pruefe,
 )

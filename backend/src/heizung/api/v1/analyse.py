@@ -32,27 +32,32 @@ verstreut im Code.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from heizung.auffaelligkeiten import basis, dienst
+from heizung.auffaelligkeiten import basis, dienst, schnappschuss
 from heizung.auth.dependencies import require_admin, require_user
 from heizung.config import get_settings
 from heizung.db import get_session
 from heizung.models.user import User
 from heizung.rules.constants import DEFAULT_HOTEL_TIMEZONE
 from heizung.schemas.analyse import (
+    AuffaelligkeitenAntwortRead,
     AuffaelligkeitenRead,
     AuffaelligkeitRead,
     BetroffenRead,
     EnergiesignaturRead,
     HausanalyseRead,
     HaustagRead,
+    HeizbedarfRead,
+    PostenRead,
     SignaturpunktRead,
     TippRead,
     TippsRead,
@@ -68,6 +73,8 @@ from heizung.schemas.analyse import (
     WettertagRead,
 )
 from heizung.services import geosphere, hausanalyse, ventile, vergleich, wetter
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/analyse", tags=["analyse"])
 
@@ -100,6 +107,76 @@ def _fenster(bereich: Bereich) -> tuple[datetime, datetime]:
     return ab, bis
 
 
+def _vorfenster(ab: datetime, bis: datetime) -> tuple[datetime, datetime]:
+    """Der Vorzeitraum **gleicher Laenge**, unmittelbar vor ``ab``.
+
+    Gleiche Laenge und nicht „der Vormonat": nur so ist die Veraenderung
+    eine Aussage. Ein 7-Tage-Fenster wird mit den sieben Tagen davor
+    verglichen, die laufende Saison mit genauso vielen Tagen vor ihrem
+    Beginn — das reicht dann in die alte Saison zurueck, und das ist
+    gewollt: verglichen wird Wetter mit Wetter, nicht Kalender mit
+    Kalender.
+    """
+    laenge = bis - ab
+    return ab - laenge, ab
+
+
+async def _heizbedarf(
+    session: AsyncSession,
+    *,
+    ab: datetime,
+    bis: datetime,
+    einordnung_moeglich: bool,
+) -> HeizbedarfRead:
+    """Die Hauptzahl eines Unterreiters samt Vergleich zum Vorzeitraum.
+
+    Zwei Abfragen und nicht eine mit ``union``: die zweite ist dieselbe
+    Abfrage auf anderen Grenzen, und ein ``union`` haette die Zuordnung
+    „welche Zeile ist welches Fenster" in die Abfrage verlegt, wo sie
+    niemand mehr sieht.
+
+    **Was hier nicht gerechnet wird.** Die Richtung (weniger ist gut) und
+    die Farbe stehen nicht in der Antwort. Weniger Ventiloeffnung ist
+    nicht immer besser — bei Funkausfall ist sie auch kleiner. Die
+    Oberflaeche faerbt deshalb gruen fuer weniger und **grau** fuer mehr,
+    nie rot: die Zahl ist eine Beobachtung, kein Urteil.
+    """
+    jetzt = await hausanalyse.lies_heizbedarf(session, ab=ab, bis=bis)
+    ab_v, bis_v = _vorfenster(ab, bis)
+    vorher = await hausanalyse.lies_heizbedarf(session, ab=ab_v, bis=bis_v)
+
+    a, b = jetzt.ventil_mittel_pct, vorher.ventil_mittel_pct
+    # Kein Wert, kein Vergleich — und durch Null wird nicht geteilt. Ein
+    # Vorzeitraum mit 0,0 % kommt bei Funkausfall vor, und „unendlich
+    # mehr" ist keine Aussage, die jemand lesen will.
+    if a is None or b is None or b == 0:
+        rel: Decimal | None = None
+        punkte: Decimal | None = None
+    else:
+        rel = ((a - b) / b * Decimal(100)).quantize(Decimal("0.1"))
+        punkte = (a - b).quantize(Decimal("0.1"))
+
+    return HeizbedarfRead(
+        von=jetzt.von,
+        bis=jetzt.bis,
+        ventil_mittel_pct=a,
+        ventil_mittel_pct_vorher=b,
+        von_vorher=vorher.von,
+        bis_vorher=vorher.bis,
+        veraenderung_pct=rel,
+        veraenderung_pct_punkte=punkte,
+        volllast_h_je_zimmer_tag=(
+            (a / Decimal(100) * Decimal(24)).quantize(Decimal("0.1")) if a is not None else None
+        ),
+        ventilstunden_pct=jetzt.ventilstunden_pct,
+        zimmer_mit_daten=jetzt.zimmer_mit_daten,
+        thermostate=jetzt.thermostate,
+        ventil_messwerte=jetzt.ventil_messwerte,
+        gemessene_thermostatstunden=jetzt.gemessene_thermostatstunden,
+        einordnung_moeglich=einordnung_moeglich,
+    )
+
+
 @router.get(
     "/haus",
     response_model=HausanalyseRead,
@@ -117,6 +194,15 @@ async def lies_hausanalyse(
         von=ab.date(),
         bis=(bis - timedelta(days=1)).date(),
         index_einheit=hausanalyse.INDEX_EINHEIT,
+        heizbedarf=await _heizbedarf(
+            session,
+            ab=ab,
+            bis=bis,
+            # Dieselbe Bedingung wie im Unterreiter „Wetter und Energie":
+            # ohne Gerade gibt es kein „normal fuer diese Kaelte", und die
+            # Kachel darf dann keinen Zusatz zeigen.
+            einordnung_moeglich=hausanalyse.energiesignatur(tage) is not None,
+        ),
         tage=[HaustagRead.model_validate(t) for t in tage],
     )
 
@@ -171,6 +257,10 @@ async def lies_hausanalyse_csv(
         "Zimmer belegt",
         "Zimmer gesamt",
         "Belegungsquote %",
+        # Die Hauptzahl zuerst, die Rohzahl daneben: in der Oberflaeche
+        # steht seit dem 08.12.2026 nur noch die Hauptzahl, in der Datei
+        # bleiben beide — wer nachrechnet, braucht die Rohzahl.
+        "Ventiloeffnung Mittel %",
         f"Heizbedarf-Index ({hausanalyse.INDEX_EINHEIT})",
         "Komfortquote %",
         "Absenkstunden h",
@@ -190,6 +280,7 @@ async def lies_hausanalyse_csv(
                     str(t.zimmer_belegt),
                     str(t.zimmer_gesamt),
                     _csv_zahl(t.belegungsquote_pct),
+                    _csv_zahl(t.ventil_mittel_pct),
                     _csv_zahl(t.heizbedarf_index),
                     _csv_zahl(t.komfortquote_pct),
                     _csv_zahl(t.absenkstunden_h),
@@ -246,6 +337,9 @@ async def lies_wetter_energie(
         von=ab.date(),
         bis=(bis - timedelta(days=1)).date(),
         index_einheit=hausanalyse.INDEX_EINHEIT,
+        heizbedarf=await _heizbedarf(
+            session, ab=ab, bis=bis, einordnung_moeglich=signatur is not None
+        ),
         quelle=geosphere.QUELLENANGABE,
         stand=WetterstandRead(
             station_id=settings.wetter_station_id,
@@ -372,35 +466,82 @@ async def lies_ventile_api(
 
 @router.get(
     "/auffaelligkeiten",
-    response_model=AuffaelligkeitenRead,
+    response_model=AuffaelligkeitenAntwortRead,
     summary="Auffaelligkeiten der letzten Tage (Unterreiter 5)",
 )
 async def lies_auffaelligkeiten_api(
     weggeklickte: bool = Query(default=False, description="Weggeklickte mit anzeigen"),
     _user: User = Depends(require_user),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> AuffaelligkeitenRead:
-    """Alle zwanzig Regeln, mit ihren Entscheidungen (``auffaelligkeiten.dienst``).
+) -> AuffaelligkeitenAntwortRead:
+    """Den Schnappschuss lesen und den Wegklick-Zustand darauflegen.
 
-    Der Aufruf **committet**, obwohl er liest: beendete Faelle verlieren
-    dabei ihre Wegklick-Zeile, damit ein spaeteres Wiederauftreten ein
-    neuer Fall ist (Spezifikation). Die Begruendung steht in
-    ``dienst._vergessen``; ohne Commit waere die Aufraeumung bei jedem
-    Aufruf aufs Neue vergeblich.
+    **Hier wird nicht gerechnet, und das ist der Punkt.** Bis zum
+    09.12.2026 lief an dieser Stelle ``dienst.lies_auffaelligkeiten``:
+    zwanzig Abfragen ueber bis zu 90 Tage, gemessen 19,3 Sekunden — und
+    der Browser bricht nach 15 ab. Der Unterreiter war damit nicht
+    langsam, sondern unerreichbar, ohne eine einzige Zeile im Protokoll
+    (uvicorn schreibt seine Zugriffszeile erst beim Senden der Antwort).
+
+    Gerechnet wird seither alle dreissig Minuten im Hintergrund
+    (``tasks/auffaelligkeiten_tasks``). Hier werden zwei Zeilen gelesen:
+    der Stand und die Wegklicks. Deshalb wirkt ein Wegklicken **sofort**,
+    obwohl die Zahlen bis zu eine halbe Stunde alt sind.
+
+    **Der Aufruf committet nicht mehr**, denn er schreibt nicht mehr: das
+    Aufraeumen beendeter Wegklick-Zeilen macht der Hintergrund-Auftrag
+    (``dienst.vergessene_wegklicks``). Ein Lesevorgang, der schreibt, war
+    eine Abwaegung, solange er ohnehin rechnete.
+
+    **Die Zeitgrenze ist ein Netz**, kein Rechenbudget: sie fasst den
+    Fall, in dem **dieses Lesen** haengt — eine gesperrte Tabelle, eine
+    Verbindung, die nicht antwortet. Zwoelf Sekunden, also vor dem
+    Browser: so sieht der Betreiber „dauert zu lange" mit einem Knopf
+    „Wiederholen" und nicht ein leeres Feld.
     """
     settings = get_settings()
-    ergebnis = await dienst.lies_auffaelligkeiten(session, mit_weggeklickten=weggeklickte)
-    await session.commit()
-    return AuffaelligkeitenRead(
-        von=ergebnis.ab.date(),
-        bis=ergebnis.bis.date(),
-        fenster_tage=settings.auffaellig_fenster_tage,
-        zimmer_gesamt=ergebnis.zimmer_gesamt,
-        min_zimmer=settings.auffaellig_min_zimmer,
-        min_anteil_pct=settings.auffaellig_min_anteil_pct,
-        auffaelligkeiten=[_als_read(f) for f in ergebnis.faelle],
-        wartend=[WartendeRegelRead.model_validate(w) for w in ergebnis.wartend],
-        weggeklickt_gesamt=len([f for f in ergebnis.faelle if f.weggeklickt]),
+    try:
+        async with asyncio.timeout(settings.auffaellig_antwort_grenze_s):
+            gelesen = await schnappschuss.lies_stand(session)
+            wegklicks = await dienst.weggeklickte(session)
+    except TimeoutError:
+        logger.warning(
+            "auffaelligkeiten: Lesen hat %d s nicht gereicht",
+            settings.auffaellig_antwort_grenze_s,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"Die Auffaelligkeiten liessen sich nicht in "
+                f"{settings.auffaellig_antwort_grenze_s} Sekunden lesen. "
+                "Bitte erneut versuchen."
+            ),
+        ) from None
+
+    if gelesen is None:
+        # Noch kein Stand: erster Start, frisch migriert, oder eine Zeile
+        # aus einem anderen Programmstand. Kein Fehler und keine leere
+        # Liste — ein Zustand, der sich in hoechstens einer halben Stunde
+        # von selbst erledigt.
+        return AuffaelligkeitenAntwortRead(stand=None)
+
+    rohstand, berechnet_am = gelesen
+    ergebnis = dienst.mit_wegklick(
+        rohstand, wegklicks, mit_weggeklickten=weggeklickte, settings=settings
+    )
+    return AuffaelligkeitenAntwortRead(
+        stand=AuffaelligkeitenRead(
+            berechnet_am=berechnet_am,
+            von=ergebnis.ab.date(),
+            bis=ergebnis.bis.date(),
+            fenster_tage=settings.auffaellig_fenster_tage,
+            zimmer_gesamt=ergebnis.zimmer_gesamt,
+            min_zimmer=settings.auffaellig_min_zimmer,
+            min_anteil_pct=settings.auffaellig_min_anteil_pct,
+            auffaelligkeiten=[_als_read(f) for f in ergebnis.faelle],
+            wartend=[WartendeRegelRead.model_validate(w) for w in ergebnis.wartend],
+            weggeklickt_gesamt=len([f for f in ergebnis.faelle if f.weggeklickt]),
+        )
     )
 
 
@@ -484,8 +625,32 @@ async def lies_tipps_api(
     kann. Die Liste im Reiter Analyse sieht er weiterhin.
     """
     settings = get_settings()
-    ergebnis = await dienst.lies_auffaelligkeiten(session)
-    await session.commit()
+    # Derselbe Schnappschuss wie der Unterreiter, dieselbe Zeitgrenze.
+    # Die Kachel steht auf dem Dashboard, also auf der ersten Seite nach
+    # der Anmeldung — 19 Sekunden Rechnen waren hier noch teurer als im
+    # Reiter Analyse, den jemand bewusst oeffnet.
+    try:
+        async with asyncio.timeout(settings.auffaellig_antwort_grenze_s):
+            gelesen = await schnappschuss.lies_stand(session)
+            wegklicks = await dienst.weggeklickte(session)
+    except TimeoutError:
+        logger.warning("tipps: Lesen hat %d s nicht gereicht", settings.auffaellig_antwort_grenze_s)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Die Tipps liessen sich nicht laden. Bitte erneut versuchen.",
+        ) from None
+
+    if gelesen is None:
+        # Keine Tipps, weil noch nicht gerechnet — und die Kachel sagt
+        # das. „Keine Tipps" hiesse „es gibt nichts zu verbessern".
+        return TippsRead(
+            tipps=[],
+            hoechstzahl=settings.tipps_max,
+            min_tage_folge=settings.tipps_min_tage_folge,
+            berechnet_am=None,
+        )
+    rohstand, berechnet_am = gelesen
+    ergebnis = dienst.mit_wegklick(rohstand, wegklicks, settings=settings)
     return TippsRead(
         tipps=[
             TippRead(
@@ -504,6 +669,7 @@ async def lies_tipps_api(
         ],
         hoechstzahl=settings.tipps_max,
         min_tage_folge=settings.tipps_min_tage_folge,
+        berechnet_am=berechnet_am,
     )
 
 
@@ -550,6 +716,9 @@ def _als_read(fall: dienst.Fall) -> AuffaelligkeitRead:
         anteil_pct=b.anteil_pct,
         tage_in_folge=b.tage_in_folge,
         betroffene=[BetroffenRead(text=e.text, room_id=e.room_id) for e in fall.betroffene],
+        posten=[
+            PostenRead(text=p.text, room_id=p.room_id, zahlen=dict(p.zahlen)) for p in b.posten
+        ],
         zahlen=dict(b.zahlen),
         weggeklickt=fall.weggeklickt,
         weggeklickt_am=fall.weggeklickt_am,

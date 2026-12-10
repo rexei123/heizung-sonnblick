@@ -8,8 +8,12 @@ import { test, expect, type Page, type Route } from "./fixtures";
  *
  * 1. Der **Vorbehalt** („nur belegte Zimmer, gleicher Zeitraum") steht
  *    sichtbar bei den Zahlen, und er kommt aus der Antwort.
- * 2. Der Heizbedarf steht **je Zimmer**: die Etage mit zwei Zimmern und
- *    die mit einem haben bei gleichem Verbrauch denselben Wert.
+ * 2. Der Heizbedarf steht als **mittlere Ventilöffnung in Prozent**
+ *    (08.12.2026) und nicht mehr als Rohzahl in „Ventilstunden-%": die
+ *    Etage mit zwei Zimmern und die mit einem haben bei gleicher Öffnung
+ *    denselben Wert, und die Zahl hängt nicht an der Fensterlänge. Weicht
+ *    der Nenner ab — ein Thermostat ohne Ventilmeldung —, sagt die Zeile
+ *    das.
  * 3. Die Umschaltung der Gruppierung **holt neu** (`gruppierung=...`) und
  *    zeigt nicht die alten Zahlen unter der neuen Beschriftung.
  * 4. „Soll am Limit" ist **„–"**, wenn das Gerät nie am Limit war — kein
@@ -41,6 +45,8 @@ const VERGLEICH_ETAGE = {
       zimmer_mit_daten: 2,
       innen_mittel_c: "21.4",
       heizbedarf_index_je_zimmer: "8.3",
+      ventil_mittel_pct: "26.6",
+      zimmer_mit_ventil: 2,
       komfortquote_pct: 91,
       uebersteuerungen_hoch: 7,
       uebersteuerungen_runter: 1,
@@ -54,6 +60,8 @@ const VERGLEICH_ETAGE = {
       zimmer_mit_daten: 1,
       innen_mittel_c: "22.6",
       heizbedarf_index_je_zimmer: "8.3",
+      ventil_mittel_pct: "26.6",
+      zimmer_mit_ventil: 1,
       komfortquote_pct: 99,
       uebersteuerungen_hoch: 0,
       uebersteuerungen_runter: 3,
@@ -74,6 +82,9 @@ const VERGLEICH_RICHTUNG = {
       zimmer_mit_daten: 3,
       innen_mittel_c: "20.9",
       heizbedarf_index_je_zimmer: "14.2",
+      ventil_mittel_pct: "41.0",
+      // Drei Zimmer mit Daten, nur zwei melden die Ventilstellung.
+      zimmer_mit_ventil: 2,
       komfortquote_pct: 78,
       uebersteuerungen_hoch: 11,
       uebersteuerungen_runter: 0,
@@ -216,10 +227,29 @@ test.describe("Analyse: Vergleich", () => {
     // sichtbar, damit „je Zimmer" nachrechenbar bleibt.
     await expect(zweite).toContainText("4");
     await expect(zweite).toContainText("2 mit Daten");
-    // Gleicher Wert in beiden Etagen: je Zimmer, nicht als Summe.
+    // Gleicher Wert in beiden Etagen: je Zimmer, nicht als Summe. Und
+    // in Prozent — die Rohzahl „8,3" steht nicht mehr in der Tabelle.
     for (const zeile of await tabelle.locator("tbody tr").all()) {
-      await expect(zeile).toContainText("8,3");
+      await expect(zeile).toContainText("26,6 %");
     }
+    await expect(tabelle).not.toContainText("Ventilstunden");
+  });
+
+  test("ein abweichender Nenner steht in der Zeile", async ({ page }) => {
+    // Drei Zimmer mit Daten, zwei mit Ventildaten: ohne den Hinweis
+    // sähe die Zahl aus, als stünden alle drei dahinter. Ein Thermostat
+    // kann Temperatur melden und die Ventilstellung nicht.
+    await mock(page);
+    await page.goto("/analyse");
+    await page.getByTestId("analyse-reiter-vergleich").click();
+    await page.getByTestId("analyse-vergleich-himmelsrichtung").click();
+
+    const zeile = page
+      .getByTestId("analyse-vergleich-tabelle")
+      .locator("tbody tr")
+      .first();
+    await expect(zeile).toContainText("41,0 %");
+    await expect(zeile).toContainText("2 mit Ventildaten");
   });
 
   test("die drei Spalten der Gäste stehen getrennt", async ({ page }) => {

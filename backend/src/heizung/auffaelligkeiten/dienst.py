@@ -20,8 +20,37 @@ fuer alle zwanzig. Zwanzig Mal „mindestens fuenf Zimmer" waere zwanzig
 Gelegenheiten, es verschieden zu schreiben — und beim ersten
 Nachjustieren ziehen nicht alle mit (Paragraph 5.53).
 
-**Eine Auffaelligkeit wird nicht gespeichert.** Sie wird bei jedem Aufruf
-gerechnet. Gespeichert ist nur das Wegklicken samt Zahlenstand
+Dazu kommt seit dem 09.12.2026 eine fuenfte:
+
+5. **Buendeln.** Sieben Regeln melden einen Fall je Zimmer, zwei je
+   Geraet. Auf dem Produktivstand waren das 84 von 93 Karten — und 84
+   Karten mit demselben Satz und anderer Nummer sind keine Liste. Der
+   Dienst macht daraus **eine** Karte je Regel mit einer aufklappbaren
+   Zimmerliste (``_buendel``).
+
+**Teuer und billig sind getrennt — und das ist die Form dieses Moduls.**
+
+``rechne`` laedt die Datenlage und laesst die Regeln laufen; das dauerte
+am 09.12.2026 auf dem Produktivstand **19,3 Sekunden**, und der Browser
+bricht nach 15 ab. Es laeuft deshalb nicht mehr im Abruf, sondern alle
+dreissig Minuten im Hintergrund (``tasks/auffaelligkeiten_tasks``), und
+das Ergebnis liegt als Schnappschuss in der Datenbank
+(``auffaelligkeiten/schnappschuss``).
+
+``mit_wegklick`` legt den Wegklick-Zustand auf ein fertiges Ergebnis —
+eine Abfrage auf eine kleine Tabelle, Millisekunden. **Das** laeuft im
+Abruf, und deshalb wirkt ein Wegklicken sofort, obwohl die Zahlen aus
+dem Schnappschuss kommen.
+
+``lies_auffaelligkeiten`` ist beides hintereinander. Es bleibt der Weg
+fuer Tests und fuer den Hintergrund-Auftrag; **kein Endpunkt** ruft es
+mehr auf.
+
+**Eine Auffaelligkeit wird nicht gespeichert — der Schnappschuss ist
+keine Ausnahme.** Er ist ein Zwischenergebnis mit Verfallsdatum und
+keine Wahrheit: er wird bei jedem Lauf ersetzt, und fehlt er, sagt die
+Oberflaeche „wird berechnet" und nicht „nichts gefunden". Gespeichert im
+Sinne einer Entscheidung ist nur das Wegklicken samt Zahlenstand
 (``models/auffaelligkeit``, dort die Begruendung).
 """
 
@@ -35,8 +64,9 @@ from decimal import Decimal
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from heizung.auffaelligkeiten.basis import Befund, Regel, Umfang
+from heizung.auffaelligkeiten.basis import Befund, Posten, Regel, Umfang, Vorschlag
 from heizung.auffaelligkeiten.datenlage import Datenlage, lade_datenlage
+from heizung.auffaelligkeiten.helfer import anteil_pct
 from heizung.auffaelligkeiten.registry import REGELN, tipp_faehig
 from heizung.config import Settings, get_settings
 from heizung.models.auffaelligkeit import AuffaelligkeitWeggeklickt
@@ -135,7 +165,11 @@ async def lies_auffaelligkeiten(
     jetzt: datetime | None = None,
     aufraeumen: bool = True,
 ) -> Auffaelligkeiten:
-    """Alle Regeln laufen lassen und die vier Entscheidungen anwenden.
+    """Rechnen **und** den Wegklick-Zustand auflegen, in einem Aufruf.
+
+    Der Weg fuer Tests und fuer den Hintergrund-Auftrag. **Kein Endpunkt
+    ruft ihn mehr**: der Teil, der hier 19 Sekunden braucht, steckt in
+    ``rechne`` und laeuft im Hintergrund (Modul-Docstring).
 
     ``mit_weggeklickten`` nimmt die weggeklickten Faelle in die Liste auf
     (der Filter der Oberflaeche). Sie sind als solche gekennzeichnet; die
@@ -146,9 +180,39 @@ async def lies_auffaelligkeiten(
     ein neuer Fall" (Spezifikation). **Committet nicht** — das macht der
     Aufrufer (Paragraph 5.61).
     """
-    settings = get_settings()
-    lage = await lade_datenlage(session, jetzt=jetzt)
-    weggeklickt = await _weggeklickte(session)
+    rohstand = await rechne(session, jetzt=jetzt)
+    weggeklickt = await weggeklickte(session)
+    if aufraeumen:
+        await _vergessen(session, weggeklickt, gesehene_faelle(rohstand))
+    return mit_wegklick(rohstand, weggeklickt, mit_weggeklickten=mit_weggeklickten)
+
+
+async def rechne(session: AsyncSession, *, jetzt: datetime | None = None) -> Auffaelligkeiten:
+    """Die Datenlage laden, die Regeln laufen lassen, buendeln.
+
+    **Der teure Teil**, und der einzige, der die Datenlage braucht: rund
+    zwanzig Abfragen plus sechs je Relaiszone, breitestes Fenster 90 Tage
+    (``datenlage.lade_datenlage``). Gemessen am 09.12.2026 auf dem
+    Produktivstand: 19,3 Sekunden.
+
+    Der Wegklick-Zustand steht hier **nicht** drin: ``weggeklickt_am``
+    und ``wieder_seit`` sind ``None``, und zwar bei jedem Fall. Das ist
+    kein Versehen, sondern die Trennung, die den Schnappschuss moeglich
+    macht — wer ihn speichert, speichert keine Entscheidung eines
+    Menschen mit, die sich in der Zwischenzeit aendern kann.
+    """
+    return aus_datenlage(await lade_datenlage(session, jetzt=jetzt))
+
+
+def aus_datenlage(lage: Datenlage, *, settings: Settings | None = None) -> Auffaelligkeiten:
+    """Die Regeln auf eine **fertige** Datenlage anwenden.
+
+    Die Naht zwischen Laden und Rechnen, und sie liegt hier, damit die
+    Rechnung ohne Datenbank pruefbar ist — dieselbe Entscheidung wie bei
+    den Regeln selbst (``basis``, Modulkopf). Was ``rechne`` dazu tut,
+    ist die eine teure Zeile davor.
+    """
+    s = settings or get_settings()
     #: Nummer zu Kennung, einmal fuer alle Regeln. Zimmernummern sind in
     #: der Datenbank eindeutig; stolpert eine Zuordnung doch, gewinnt die
     #: erste — und der Fall bekommt einen Link zu viel, nicht einen
@@ -157,7 +221,6 @@ async def lies_auffaelligkeiten(
 
     faelle: list[Fall] = []
     wartend: list[WartendeRegel] = []
-    gesehen: set[tuple[str, str]] = set()
 
     for regel in REGELN:
         if regel.braucht_wetter and not lage.wetter_reicht:
@@ -167,33 +230,25 @@ async def lies_auffaelligkeiten(
                     nummer=regel.nummer,
                     titel=regel.titel,
                     tage_vorhanden=lage.wetterstand.tage,
-                    tage_noetig=settings.wetter_min_tage,
+                    tage_noetig=s.wetter_min_tage,
                 )
             )
             continue
-        for befund in _befunde_der_regel(regel, lage):
-            if not _gross_genug(befund, regel, settings):
-                continue
-            gesehen.add((regel.schluessel, befund.schluessel))
-            alt = weggeklickt.get((regel.schluessel, befund.schluessel))
-            wieder = alt is not None and _kommt_wieder(alt, befund, settings)
-            fall = Fall(
-                befund=befund,
-                nummer=regel.nummer,
-                braucht_wetter=regel.braucht_wetter,
-                tipp_faehig=tipp_faehig(regel),
-                betroffene=_betroffene(befund, regel, nummern),
-                weggeklickt_am=None if alt is None else alt.weggeklickt_am,
-                wieder_seit=lage.bis if wieder else None,
+        befunde = [b for b in _befunde_der_regel(regel, lage) if _gross_genug(b, regel, s)]
+        if regel.buendelt and befunde:
+            befunde = [_buendel(regel, befunde, lage, nummern)]
+        for befund in befunde:
+            faelle.append(
+                Fall(
+                    befund=befund,
+                    nummer=regel.nummer,
+                    braucht_wetter=regel.braucht_wetter,
+                    tipp_faehig=tipp_faehig(regel),
+                    betroffene=_betroffene(befund, regel, nummern),
+                )
             )
-            if fall.weggeklickt and not mit_weggeklickten:
-                continue
-            faelle.append(fall)
 
-    if aufraeumen:
-        await _vergessen(session, weggeklickt, gesehen)
-
-    faelle.sort(key=lambda f: (f.weggeklickt, f.nummer, f.befund.schluessel))
+    faelle.sort(key=lambda f: (f.nummer, f.befund.schluessel))
     return Auffaelligkeiten(
         faelle=faelle,
         wartend=wartend,
@@ -201,6 +256,182 @@ async def lies_auffaelligkeiten(
         bis=lage.bis,
         zimmer_gesamt=lage.zimmer_gesamt,
     )
+
+
+def gesehene_faelle(ergebnis: Auffaelligkeiten) -> set[tuple[str, str]]:
+    """Welche Faelle dieser Durchgang gesehen hat — fuer ``_vergessen``.
+
+    Regel und Fall-Schluessel, also genau der Schluessel der
+    Wegklick-Tabelle.
+    """
+    return {(f.befund.regel, f.befund.schluessel) for f in ergebnis.faelle}
+
+
+def mit_wegklick(
+    ergebnis: Auffaelligkeiten,
+    weggeklickt: dict[tuple[str, str], AuffaelligkeitWeggeklickt],
+    *,
+    mit_weggeklickten: bool = False,
+    settings: Settings | None = None,
+) -> Auffaelligkeiten:
+    """Den Wegklick-Zustand auf ein fertiges Ergebnis legen.
+
+    **Der billige Teil**, und der einzige, der bei jedem Abruf laufen
+    muss: eine Abfrage auf eine Tabelle mit so vielen Zeilen, wie jemand
+    weggeklickt hat. Deshalb wirkt ein Wegklicken **sofort**, obwohl die
+    Zahlen aus einem Schnappschuss von vor hoechstens dreissig Minuten
+    kommen.
+
+    Weggeklickte Faelle fallen aus der Liste, wenn ``mit_weggeklickten``
+    nicht gesetzt ist — und kommen zurueck, wenn die Lage sich deutlich
+    geaendert hat (``_kommt_wieder``).
+    """
+    s = settings or get_settings()
+    faelle: list[Fall] = []
+    for fall in ergebnis.faelle:
+        befund = fall.befund
+        alt = weggeklickt.get((befund.regel, befund.schluessel))
+        wieder = alt is not None and _kommt_wieder(alt, befund, s)
+        gemerkt = Fall(
+            befund=befund,
+            nummer=fall.nummer,
+            braucht_wetter=fall.braucht_wetter,
+            tipp_faehig=fall.tipp_faehig,
+            betroffene=fall.betroffene,
+            weggeklickt_am=None if alt is None else alt.weggeklickt_am,
+            wieder_seit=ergebnis.bis if wieder else None,
+        )
+        if gemerkt.weggeklickt and not mit_weggeklickten:
+            continue
+        faelle.append(gemerkt)
+
+    faelle.sort(key=lambda f: (f.weggeklickt, f.nummer, f.befund.schluessel))
+    return Auffaelligkeiten(
+        faelle=faelle,
+        wartend=list(ergebnis.wartend),
+        ab=ergebnis.ab,
+        bis=ergebnis.bis,
+        zimmer_gesamt=ergebnis.zimmer_gesamt,
+    )
+
+
+def _buendel(
+    regel: Regel,
+    befunde: list[Befund],
+    lage: Datenlage,
+    nummern: dict[str, int],
+) -> Befund:
+    """Die Faelle **einer** Regel zu einer Karte zusammenfassen.
+
+    **Immer, auch bei einem einzigen Zimmer.** Eine Regel, die bei einem
+    Zimmer eine Einzelkarte und bei zwei eine Sammelkarte zeigt, hat zwei
+    Formen — und das Wegklicken bedeutet in jeder etwas anderes. Eine
+    Karte mit einem Posten liest sich etwas umstaendlicher als die alte
+    Einzelkarte; das ist der Preis dafuer, dass „weggeklickt" immer
+    dasselbe heisst.
+
+    **Der Schluessel ist die Regel.** Damit haengt das Wegklicken an der
+    Karte: wer „frei, aber Ventil offen" wegklickt, klickt die Regel weg
+    und nicht ein Zimmer. Alte Wegklick-Zeilen auf einzelne Zimmer
+    (``frei_ventil_offen:123``) zeigen auf keinen Fall mehr und werden
+    beim naechsten Durchgang aufgeraeumt (``_vergessen``) — die Faelle
+    erscheinen also einmal wieder. Das ist richtig: die neue Karte ist
+    eine andere Aussage als die alte, und sie war noch nie gesehen.
+
+    **Die Reihenfolge ist die Schwere**, mit der Zimmernummer als zweitem
+    Schluessel. Eine Regel ohne ``schwere`` ordnet damit nach Nummer; das
+    ist eine Reihenfolge und behauptet keine Rangfolge.
+    """
+    geordnet = sorted(befunde, key=_rang)
+    erster = geordnet[0]
+    ist_zimmer = regel.umfang is Umfang.ZIMMER
+    posten = tuple(
+        Posten(
+            text=_posten_text(b),
+            room_id=nummern.get(_posten_text(b)) if regel.betroffene_sind_zimmer else None,
+            schwere=b.schwere,
+            zahlen=dict(b.zahlen),
+        )
+        for b in geordnet
+    )
+    zimmer = len({p.text for p in posten})
+    # „23 Zimmer" bei Zimmer-Regeln, „3 Geraete" bei Geraete-Regeln: zwei
+    # Geraete koennen im selben Zimmer haengen, und dann ist die Zahl der
+    # Geraete die Aussage. Das Feld ``zimmer`` zaehlt trotzdem Zimmer —
+    # es ist der Vergleichswert beim Wiederkommen und heisst, was es
+    # heisst.
+    if ist_zimmer:
+        anzahl = f"{zimmer} Zimmer"
+    else:
+        anzahl = "1 Geraet" if len(posten) == 1 else f"{len(posten)} Geraete"
+    tage = [b.tage_in_folge for b in geordnet if b.tage_in_folge is not None]
+    schweren = [b.schwere for b in geordnet if b.schwere is not None]
+
+    return Befund(
+        regel=regel.schluessel,
+        # Nicht einfach ``regel.schluessel``: der Fall-Schluessel ist in
+        # der Wegklick-Tabelle ein eigenes Feld, und ein Wert, der dem
+        # Regelnamen gleicht, laedt zur Verwechslung ein. Der Zusatz sagt
+        # ausserdem, dass diese Zeile eine Sammelkarte meint — eine alte
+        # Zeile auf ein Zimmer sieht anders aus.
+        schluessel=f"{regel.schluessel}:alle",
+        titel=f"{regel.titel}: {anzahl}",
+        befund=(
+            f"{anzahl} von {lage.zimmer_gesamt} Zimmern im Haus. Am deutlichsten: {erster.befund}"
+        ),
+        vorschlag=Vorschlag(
+            # Derselbe Satz wie in der Einzelkarte — er ist je Regel
+            # einer und nennt die Ursache, nicht das Zimmer.
+            text=erster.vorschlag.text,
+            # **Kein Ziel und kein Knopf.** Das Ziel der Einzelkarte war
+            # ein Zimmer; eine Sammelkarte hat keines. Ein Knopf auf das
+            # erste Zimmer waere eine Auswahl, die niemand getroffen hat.
+            # Die Zimmer stehen darunter und sind Links.
+            ziel=None,
+            ziel_art=None,
+        ),
+        kategorie=regel.kategorie,
+        umfang=regel.umfang,
+        zimmer=zimmer,
+        zimmer_gesamt=lage.zimmer_gesamt,
+        anteil_pct=anteil_pct(zimmer, lage.zimmer_gesamt),
+        # Das Hoechste und nicht die Summe: „seit 4 Tagen" ist eine
+        # Aussage ueber den aeltesten Fall der Karte.
+        tage_in_folge=max(tage) if tage else None,
+        # Leer: die betroffenen Zimmer stehen als ``posten`` mit ihren
+        # Zahlen. Zwei Listen derselben Zimmer waeren eine zu viel
+        # (Paragraph 5.53).
+        betroffene=(),
+        # Ebenso leer: die Zahlen gehoeren je Zimmer zum Posten. Eine
+        # Summe darueber waere eine neue Zahl, die keine Regel gerechnet
+        # hat.
+        zahlen={},
+        schwere=max(schweren) if schweren else None,
+        posten=posten,
+    )
+
+
+def _rang(befund: Befund) -> tuple[int, Decimal, str]:
+    """Sortierschluessel innerhalb einer Sammelkarte: Schwere abwaerts.
+
+    ``None`` nach hinten, und zwar ueber das erste Glied — ein
+    Ersatzwert wie ``0`` wuerde eine Regel ohne Schwere zwischen die
+    Zahlen einsortieren und damit eine Schwere behaupten.
+    """
+    schwer = befund.schwere
+    return (0 if schwer is not None else 1, -(schwer or Decimal(0)), _posten_text(befund))
+
+
+def _posten_text(befund: Befund) -> str:
+    """Die Anzeige eines Postens: die Zimmernummer aus ``betroffene``.
+
+    Jede gebuendelte Regel nennt dort genau einen Eintrag — ihr Fall ist
+    ein Zimmer oder ein Geraet in einem Zimmer. Ist die Liste leer
+    (eine kuenftige Regel, die das anders macht), steht der
+    Fall-Schluessel da: unschoen und nachvollziehbar, statt einer leeren
+    Zeile.
+    """
+    return befund.betroffene[0] if befund.betroffene else befund.schluessel
 
 
 def _betroffene(befund: Befund, regel: Regel, nummern: dict[str, int]) -> tuple[Betroffen, ...]:
@@ -254,9 +485,15 @@ def _gross_genug(befund: Befund, regel: Regel, settings: Settings) -> bool:
     )
 
 
-async def _weggeklickte(
+async def weggeklickte(
     session: AsyncSession,
 ) -> dict[tuple[str, str], AuffaelligkeitWeggeklickt]:
+    """Die Wegklick-Zeilen, nach ``(Regel, Fall)``.
+
+    Eine Abfrage auf eine Tabelle mit so vielen Zeilen, wie jemand
+    weggeklickt hat — das ist der billige Teil, der bei jedem Abruf
+    laufen muss (``mit_wegklick``).
+    """
     zeilen = (await session.execute(select(AuffaelligkeitWeggeklickt))).scalars().all()
     return {(z.regel, z.schluessel): z for z in zeilen}
 
@@ -289,26 +526,38 @@ def _kommt_wieder(alt: AuffaelligkeitWeggeklickt, befund: Befund, settings: Sett
     return False
 
 
+async def vergessene_wegklicks(session: AsyncSession, gesehen: set[tuple[str, str]]) -> int:
+    """Aufraeumen, als eigener Aufruf fuer den Hintergrund-Auftrag.
+
+    Gibt zurueck, wie viele Zeilen gegangen sind — der Auftrag schreibt
+    die Zahl ins Protokoll, damit „es raeumt nicht auf" eine
+    nachsehbare Aussage ist und keine Vermutung.
+    """
+    return await _vergessen(session, await weggeklickte(session), gesehen)
+
+
 async def _vergessen(
     session: AsyncSession,
     weggeklickt: dict[tuple[str, str], AuffaelligkeitWeggeklickt],
     gesehen: set[tuple[str, str]],
-) -> None:
+) -> int:
     """Wegklick-Zeilen loeschen, deren Fall nicht mehr auftritt.
 
     Damit ist ein spaeteres Wiederauftreten ein **neuer** Fall, wie die
     Spezifikation es verlangt — und nicht ein alter, der an einem
     Zahlenstand von vor Wochen gemessen wird.
 
-    **Das ist ein Schreibvorgang beim Lesen**, und das ist eine Abwaegung:
-    die Alternative waere ein eigener Lauf, der dieselbe Rechnung noch
-    einmal macht, nur um aufzuraeumen. Zwei Rechnungen ueber dieselbe
-    Frage sind der teurere Fehler (Paragraph 5.53). Committet wird nicht
-    hier.
+    **Seit dem 09.12.2026 laeuft das im Hintergrund-Auftrag und nicht
+    mehr im Abruf.** Bis dahin schrieb ein Lesevorgang dabei in die
+    Datenbank; das stand hier als Abwaegung („zwei Rechnungen ueber
+    dieselbe Frage sind der teurere Fehler") und war richtig, solange der
+    Abruf selbst rechnete. Jetzt rechnet er nicht mehr — und damit gibt
+    es die zweite Rechnung nicht, sondern nur noch die Frage, wer
+    aufraeumt. Das tut der, der rechnet. Committet wird nicht hier.
     """
     veraltet = [schluessel for schluessel in weggeklickt if schluessel not in gesehen]
     if not veraltet:
-        return
+        return 0
     for regel, fall in veraltet:
         await session.execute(
             delete(AuffaelligkeitWeggeklickt).where(
@@ -317,6 +566,7 @@ async def _vergessen(
             )
         )
     logger.info("auffaelligkeiten: %d weggeklickte Faelle sind beendet", len(veraltet))
+    return len(veraltet)
 
 
 async def wegklicken(
@@ -485,8 +735,14 @@ __all__ = [
     "Auffaelligkeiten",
     "Fall",
     "WartendeRegel",
+    "aus_datenlage",
+    "gesehene_faelle",
     "lies_auffaelligkeiten",
+    "mit_wegklick",
+    "rechne",
     "tipps",
+    "vergessene_wegklicks",
+    "weggeklickte",
     "wegklicken",
     "zuruecknehmen",
 ]

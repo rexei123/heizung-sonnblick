@@ -345,6 +345,7 @@ def test_die_signatur_braucht_genug_tage() -> None:
             zimmer_belegt=1,
             belegungsquote_pct=100,
             heizbedarf_index=Decimal("100.0"),
+            ventil_mittel_pct=None,
             komfortquote_pct=100,
             absenkstunden_h=Decimal("0.0"),
             panel_kwh=None,
@@ -378,6 +379,7 @@ def test_die_signatur_findet_den_ausreisser() -> None:
                 zimmer_belegt=1,
                 belegungsquote_pct=100,
                 heizbedarf_index=index,
+                ventil_mittel_pct=None,
                 komfortquote_pct=100,
                 absenkstunden_h=Decimal("0.0"),
                 panel_kwh=None,
@@ -410,6 +412,7 @@ def test_ohne_heiztage_gibt_es_keine_gerade() -> None:
             zimmer_belegt=1,
             belegungsquote_pct=100,
             heizbedarf_index=Decimal("5.0"),
+            ventil_mittel_pct=None,
             komfortquote_pct=100,
             absenkstunden_h=Decimal("0.0"),
             panel_kwh=None,
@@ -615,6 +618,122 @@ async def test_ein_geraet_ohne_zimmer_bleibt_aus_dem_hausmittel(
         )
         await session.execute(text("DELETE FROM device WHERE id = :g"), {"g": vorrat.id})
         await session.commit()
+
+
+# ---------------------------------------------------------------------------
+# Hauptzahl: mittlere Ventiloeffnung (08.12.2026)
+# ---------------------------------------------------------------------------
+
+#: Die Ventilstellungen der folgenden zwei Tests, so gelegt, dass die
+#: richtige Rechnung ein anderes Ergebnis hat als jede der beiden
+#: naheliegenden falschen. Zimmer 1 hat zwei Thermostate (dreimal 60,
+#: einmal 20), Zimmer 2 einen (einmal 10).
+_VENTILE = (
+    ("zimmer1_geraet0", 60, 3),
+    ("zimmer1_geraet1", 20, 1),
+    ("zimmer2_geraet0", 10, 1),
+)
+
+
+def _ventilmessungen(zwei_zimmer: dict[str, int]) -> list[SensorReading]:
+    return [
+        _messung(
+            zwei_zimmer[schluessel],
+            MITTAG_ZWEI + timedelta(minutes=10 * i),
+            ist="21.0",
+            soll="22.0",
+            ventil=ventil,
+        )
+        for schluessel, ventil, anzahl in _VENTILE
+        for i in range(anzahl)
+    ]
+
+
+async def test_die_ventiloeffnung_zaehlt_zimmer_und_nicht_thermostate(
+    session: AsyncSession, zwei_zimmer: dict[str, int]
+) -> None:
+    """Die Hauptzahl ist zweistufig — mit drei verschiedenen Zahlen.
+
+    Zimmer 1: dreimal 60 Prozent und einmal 20 Prozent, also
+    ``(3 x 60 + 1 x 20) / 4 = 50`` Prozent. Zimmer 2: einmal 10 Prozent.
+    Richtig ist ``(50 + 10) / 2 = 30,0``.
+
+    Die Zahl ist mit Absicht von beiden falschen Rechnungen verschieden:
+
+    * flach ueber alle fuenf Messwerte waeren es ``(180 + 20 + 10) / 5 =
+      42,0`` — das ist die Zahl, die aus der Rohsumme folgt;
+    * ungewogen ueber die drei Geraetemittel ``((60 + 20) / 2 + 10) / 2 =
+      25,0``, also die Gewichtung auf der falschen Ebene weggelassen.
+
+    Dieselbe Probe wie beim Innen-Mittel, und aus demselben Grund: die
+    Grundmenge sind die Zimmer. Wie viele Ventile in einem Zimmer haengen,
+    ist eine Eigenschaft der Montage.
+    """
+    session.add_all(_ventilmessungen(zwei_zimmer))
+    await session.commit()
+
+    tage = await hausanalyse.lies_haustage(session, ab=AB_ZWEI, bis=BIS_ZWEI)
+    tag = _tag(tage, TAG_ZWEI.date())
+
+    assert tag.ventil_mittel_pct == Decimal("30.0")
+    #: Die Rohzahl bleibt unveraendert die Summe: ``210 x 10/60 = 35,0``.
+    #: Sie wandert in die CSV, nicht aus dem Datensatz.
+    assert tag.heizbedarf_index == Decimal("35.0")
+
+
+async def test_die_rohzahl_rechnet_sich_in_die_hauptzahl_um(
+    session: AsyncSession, zwei_zimmer: dict[str, int]
+) -> None:
+    """Der Weg von 464177 zu einer Zahl mit Bezug, im Kleinen.
+
+    Der Betreiber sah am 08.12.2026 ``464177 Ventilstunden-%`` in der
+    Kachel. Die Zahl ist eine Summe ueber Geraete **und** Zeit; geteilt
+    durch die gemessenen Thermostatstunden ergibt sie das **flache**
+    Mittel ueber alle Messwerte — hier ``35,0 / (5 x 10/60) = 42,0``
+    Prozent.
+
+    Die Hauptzahl ist die zweistufige (30,0, siehe Test davor) und nicht
+    diese: 42,0 waegt die Zimmer nach der Zahl ihrer Thermostate. Der
+    Test haelt beide Zahlen fest, damit die Bruecke nachrechenbar bleibt
+    und der Unterschied nicht als Rundungsfehler durchgeht.
+    """
+    session.add_all(_ventilmessungen(zwei_zimmer))
+    await session.commit()
+
+    heiz = await hausanalyse.lies_heizbedarf(session, ab=AB_ZWEI, bis=BIS_ZWEI)
+
+    assert heiz.ventil_mittel_pct == Decimal("30.0")
+    assert heiz.ventilstunden_pct == Decimal("35.0")
+    assert heiz.ventil_messwerte == 5
+    assert heiz.zimmer_mit_daten == 2
+    assert heiz.thermostate == 3
+    takt_h = Decimal(10) / Decimal(60)
+    flach = heiz.ventilstunden_pct / (Decimal(heiz.ventil_messwerte) * takt_h)
+    assert flach.quantize(Decimal("0.1")) == Decimal("42.0")
+    #: Der gerundete Nenner steht in der Antwort; er ist die Bruecke, die
+    #: in der Meldung vorgerechnet wird.
+    assert heiz.gemessene_thermostatstunden == Decimal("0.8")
+    #: Das Fenster, nicht „jetzt": die Grenzen kommen als Argument.
+    assert heiz.von == AB_ZWEI.date()
+    assert heiz.bis == (BIS_ZWEI - timedelta(days=1)).date()
+
+
+async def test_ein_fenster_ohne_zeilen_ist_leer_und_nicht_null(
+    session: AsyncSession, zwei_zimmer: dict[str, int]
+) -> None:
+    """Ohne Messwerte ``None`` und nicht 0,0.
+
+    0,0 Prozent waere die Aussage „alle Ventile waren geschlossen", und
+    die stimmt bei Funkausfall nicht (dieselbe Haltung wie bei
+    ``panel_kwh``). Die Zaehler sind 0 — das ist eine Zaehlung und keine
+    Messung.
+    """
+    leer_ab = TAG_ZWEI - timedelta(days=40)
+    heiz = await hausanalyse.lies_heizbedarf(session, ab=leer_ab, bis=leer_ab + timedelta(days=1))
+
+    assert heiz.ventil_mittel_pct is None
+    assert heiz.zimmer_mit_daten == 0
+    assert heiz.thermostate == 0
 
 
 def _tag(tage: list[hausanalyse.Haustag], gesucht: object) -> hausanalyse.Haustag:

@@ -21,10 +21,17 @@ ihn verschlucken.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
-from heizung.auffaelligkeiten.helfer import STUNDE, ist_belegt, stunden_zwischen, tage_in_folge
+from heizung.auffaelligkeiten.helfer import (
+    STUNDE,
+    gaestezimmer,
+    ist_belegt,
+    stunden_zwischen,
+    tage_in_folge,
+)
 from heizung.config import get_settings
 
 SCHLUESSEL = "nach_abreise_warm"
@@ -35,7 +42,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
     nachlauf = timedelta(hours=float(settings.nach_abreise_stunden))
     befunde: list[Befund] = []
 
-    for zimmer in lage.zimmer:
+    for zimmer in gaestezimmer(lage):
         treffer = []
         for a in lage.aufenthalte_von(zimmer.room_id):
             if not (lage.ab <= a.abreise < lage.bis):
@@ -84,6 +91,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=None,
                 tage_in_folge=tage_in_folge(s.ort.date() for s in treffer),
                 betroffene=(zimmer.nummer,),
+                schwere=Decimal(len(treffer)),
                 zahlen={
                     "stunden": str(len(treffer)),
                     "hoechste_oeffnung_pct": str(hoechstes),

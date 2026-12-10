@@ -34,8 +34,10 @@ nichts, was es verhindern wuerde.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from heizung.db import Base
@@ -79,3 +81,67 @@ class AuffaelligkeitWeggeklickt(Base):
             f"<AuffaelligkeitWeggeklickt {self.schluessel} "
             f"zimmer={self.zimmer_stand} anteil={self.anteil_stand}>"
         )
+
+
+class AuffaelligkeitenStand(Base):
+    """Der **Schnappschuss** der Auffaelligkeiten (09.12.2026).
+
+    **Warum es diese Tabelle gibt.** Die zwanzig Regeln brauchen die
+    Datenlage des Fensters: rund zwanzig Abfragen, plus sechs je
+    Relaiszone, breitestes Fenster 90 Tage. Gemessen am 09.12.2026 auf
+    dem Produktivstand sind das **19,3 Sekunden** — und der Browser
+    bricht nach 15 ab (``frontend/src/lib/api/client.ts``). Der
+    Unterreiter war damit nicht langsam, sondern **nicht erreichbar**:
+    der erste Abruf lief in den Abbruch, die beiden Wiederholungen
+    standen aus, und im Protokoll der Schnittstelle stand keine Zeile,
+    weil uvicorn seine Zugriffszeile erst beim Senden der Antwort
+    schreibt.
+
+    Gerechnet wird deshalb alle dreissig Minuten im Hintergrund
+    (``tasks/auffaelligkeiten_tasks``), und hier liegt das Ergebnis. Der
+    Abruf liest eine Zeile.
+
+    **Das ist keine neue Wahrheit, sondern ein Zwischenergebnis.** Es
+    wird bei jedem Lauf ersetzt; fehlt es, sagt die Oberflaeche „wird
+    berechnet" — **nicht** „nichts gefunden" (Paragraph 5.79: ein
+    Melder, der nichts gesehen hat, darf nicht gruen melden). Und es
+    enthaelt den **Wegklick-Zustand nicht**: der kommt bei jedem Abruf
+    aus ``auffaelligkeit_weggeklickt`` dazu, und deshalb wirkt ein
+    Wegklicken sofort und nicht erst in einer halben Stunde.
+
+    **Eine Zeile, nicht eine Reihe.** Jeder Lauf schreibt eine neue und
+    loescht die aelteren; gelesen wird die juengste. Nicht ein festes
+    ``id = 1`` mit ``UPDATE``: eine Kennung, die im Code steht, ist eine
+    Verabredung, die niemand sieht — und zwei Laeufe, die gleichzeitig
+    schreiben, haetten sich an derselben Zeile zu streiten. So gewinnt
+    der juengere, und der aeltere verschwindet.
+
+    **``version`` ist das Ablaufdatum des Formats.** Aendert sich der
+    Aufbau von ``inhalt`` (ein Feld mehr am ``Befund``), passt eine alte
+    Zeile nicht mehr. Dann wird sie **uebergangen** und die Oberflaeche
+    sagt „wird berechnet", bis der naechste Lauf da ist — statt einen
+    Fehler zu zeigen oder, schlimmer, ein halb gelesenes Ergebnis.
+    """
+
+    __tablename__ = "auffaelligkeiten_stand"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    #: Wann der Lauf **fertig** war. Diese Zahl steht in der Oberflaeche
+    #: („Stand: 14:30"), und sie ist der Grund, warum der Betreiber einem
+    #: Schnappschuss trauen kann: er sieht, wie alt er ist.
+    berechnet_am: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    #: Die Formatversion von ``inhalt`` (``schnappschuss.VERSION``).
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    #: Wie lange der Lauf gebraucht hat. Nicht fuer die Oberflaeche,
+    #: sondern fuer die Frage „wird es schlimmer": 19,3 s waren der Stand
+    #: vom 09.12.2026, und ob daraus 40 werden, sieht man nur, wenn es
+    #: jemand mitschreibt (Paragraph 5.76 — die Wirkung ueberwachen).
+    dauer_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    #: Das Ergebnis als JSON (``schnappschuss.StandJson``).
+    inhalt: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)

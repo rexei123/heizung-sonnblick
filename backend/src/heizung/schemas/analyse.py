@@ -30,7 +30,12 @@ class HaustagRead(BaseModel):
     zimmer_belegt: int
     belegungsquote_pct: int | None
     #: In ``index_einheit`` der Antwort — **nie** kWh (Spezifikation A).
+    #: Bleibt in der Antwort und in der CSV; die Oberflaeche zeigt seit
+    #: dem 08.12.2026 ``ventil_mittel_pct``.
     heizbedarf_index: Decimal | None
+    #: Mittlere Ventiloeffnung in Prozent, zweistufig wie
+    #: ``innen_mittel_c`` — die Zahl, die in der Oberflaeche steht.
+    ventil_mittel_pct: Decimal | None
     komfortquote_pct: int | None
     absenkstunden_h: Decimal | None
     panel_kwh: Decimal | None
@@ -93,6 +98,63 @@ class WetterstandRead(BaseModel):
     messwerte: int
 
 
+class HeizbedarfRead(BaseModel):
+    """Die Hauptzahl eines Unterreiters und ihr Vergleich (08.12.2026).
+
+    **Warum nicht die Rohzahl.** Bis zum 08.12.2026 stand in der
+    Oberflaeche der Heizbedarf-Index in ``Ventilstunden-%``, und auf
+    Produktion hiess das ``464177``. Die Zahl ist richtig und unbrauchbar:
+    sie summiert ueber Geraete **und** Zeit, waechst also mit jedem
+    zusaetzlichen Thermostat und mit jedem Tag Fenster. Wer sie liest, hat
+    keinen Bezug — und zwei Fenster verschiedener Laenge sind damit nicht
+    vergleichbar.
+
+    Die Hauptzahl ist deshalb die **mittlere Ventiloeffnung in Prozent**.
+    Sie hat einen Bezug (0 bis 100), haengt nicht an der Zahl der Geraete
+    und ist zwischen Fenstern vergleichbar. Die Rohzahl bleibt in der
+    Antwort und in der CSV.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    von: date
+    bis: date
+    #: Die Hauptzahl. ``None`` heisst „kein Zimmer mit Ventildaten".
+    ventil_mittel_pct: Decimal | None
+    #: Derselbe Wert fuer den **Vorzeitraum gleicher Laenge** unmittelbar
+    #: davor. ``None`` heisst „dafuer liegen keine Daten vor" — und das ist
+    #: nicht dasselbe wie „keine Veraenderung".
+    ventil_mittel_pct_vorher: Decimal | None
+    von_vorher: date
+    bis_vorher: date
+    #: Veraenderung **relativ** zum Vorzeitraum, in Prozent: 26,6 gegen
+    #: 24,0 sind ``+10.8``. ``None``, wenn ein Wert fehlt oder der
+    #: Vorzeitraum 0 war — durch Null geteilt wird nicht, und „unendlich
+    #: mehr" ist keine Aussage.
+    veraenderung_pct: Decimal | None
+    #: Dieselbe Veraenderung in **Prozentpunkten** (26,6 gegen 24,0 sind
+    #: ``+2.6``). Steht daneben, weil „Prozent von Prozent" sonst zwei
+    #: Lesarten hat; die Oberflaeche nennt beide im Tooltip.
+    veraenderung_pct_punkte: Decimal | None
+    #: ``ventil_mittel_pct / 100 * 24`` — die Tooltip-Zahl „etwa X Stunden
+    #: Volllast je Zimmer und Tag". Ein **Vergleichswert**, kein Verbrauch:
+    #: wie lange ein Ventil ganz offen stehen muesste, um dieselbe
+    #: Oeffnung ueber den Tag zu ergeben.
+    volllast_h_je_zimmer_tag: Decimal | None
+    #: Die Rohzahl in ``index_einheit``. Nur fuer die CSV.
+    ventilstunden_pct: Decimal | None
+    zimmer_mit_daten: int
+    thermostate: int
+    ventil_messwerte: int
+    #: Der Nenner der Rohzahl-Umrechnung: ``ventil_messwerte * Takt``.
+    gemessene_thermostatstunden: Decimal
+    #: ``True``, sobald die Energiesignatur genug Tage hat. Solange
+    #: ``False``, blendet die Oberflaeche den Zusatz „normal / hoch fuer
+    #: diese Kaelte" aus und schreibt „sammelt Daten" (Spezifikation vom
+    #: 08.12.2026 — vorbereiten, nicht zeigen).
+    einordnung_moeglich: bool
+
+
 class HausanalyseRead(BaseModel):
     """Unterreiter „Haus": Tageszeilen und ihre Einheit."""
 
@@ -103,6 +165,9 @@ class HausanalyseRead(BaseModel):
     #: Steht in der Antwort, damit die Oberflaeche sie nicht tippt — eine
     #: getippte Einheit kann „kWh" heissen (Spezifikation, Risiken).
     index_einheit: str
+    #: Die Hauptzahl des Fensters samt Vergleich — siehe
+    #: ``HeizbedarfRead``.
+    heizbedarf: HeizbedarfRead
     tage: list[HaustagRead]
 
 
@@ -113,6 +178,7 @@ class WetterEnergieRead(BaseModel):
     von: date
     bis: date
     index_einheit: str
+    heizbedarf: HeizbedarfRead
     quelle: str = Field(description="Sichtbare Quellenangabe der Wetterdaten")
     stand: WetterstandRead
     wetter: list[WettertagRead]
@@ -132,8 +198,17 @@ class VergleichsgruppeRead(BaseModel):
     zimmer_mit_daten: int
     innen_mittel_c: Decimal | None
     #: Ventilstunden-Prozent **je Zimmer**, nie als Summe. Eine Etage mit
-    #: zwanzig Zimmern hat sonst immer den hoechsten Wert.
+    #: zwanzig Zimmern hat sonst immer den hoechsten Wert. Bleibt in der
+    #: Antwort und in der CSV; die Oberflaeche zeigt seit dem 08.12.2026
+    #: ``ventil_mittel_pct``.
     heizbedarf_index_je_zimmer: Decimal | None
+    #: Mittlere Ventiloeffnung der Gruppe in Prozent, zweistufig wie
+    #: ``innen_mittel_c``: erst je Thermostat, dann je Zimmer, dann
+    #: ungewichtet ueber die Zimmer der Gruppe.
+    ventil_mittel_pct: Decimal | None
+    #: Nenner von ``ventil_mittel_pct``. Kann kleiner sein als
+    #: ``zimmer_mit_daten``.
+    zimmer_mit_ventil: int
     komfortquote_pct: int | None
     uebersteuerungen_hoch: int
     uebersteuerungen_runter: int
@@ -254,6 +329,20 @@ class BetroffenRead(BaseModel):
     room_id: int | None
 
 
+class PostenRead(BaseModel):
+    """Ein Zimmer **innerhalb** einer gebuendelten Karte."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    #: Die Zimmernummer, wie sie an der Tuer steht.
+    text: str
+    #: Die Kennung fuer den Link, wo es ein Zimmer gibt.
+    room_id: int | None
+    #: Die Zahlen **dieses** Zimmers — dieselbe Abbildung wie ``zahlen``
+    #: der Karte, nur je Zimmer.
+    zahlen: dict[str, str]
+
+
 class AuffaelligkeitRead(BaseModel):
     """Eine Auffaelligkeit, wie der Unterreiter sie zeigt."""
 
@@ -282,6 +371,15 @@ class AuffaelligkeitRead(BaseModel):
     #: „Zahlen"; dass sie je Regel andere sind, ist der Grund fuer eine
     #: Abbildung und keine festen Felder.
     zahlen: dict[str, str]
+    #: Die Einzelfaelle einer **gebuendelten** Karte, nach Schwere
+    #: geordnet. Leer bei jeder anderen Karte.
+    #:
+    #: Die Oberflaeche zeigt sie als aufklappbare Liste. Sieben Regeln
+    #: melden einen Fall je Zimmer; am 09.12.2026 waren das auf dem
+    #: Produktivstand 84 von 93 Karten, und 84 Karten mit demselben Satz
+    #: sind keine Liste. ``schwere`` steht hier **nicht**: sie ordnet nur
+    #: und ist zwischen Regeln nicht vergleichbar.
+    posten: list[PostenRead]
     weggeklickt: bool
     weggeklickt_am: datetime | None
     #: Gesetzt, wenn der Fall weggeklickt war und wegen deutlicher
@@ -304,8 +402,15 @@ class WartendeRegelRead(BaseModel):
 
 
 class AuffaelligkeitenRead(BaseModel):
-    """Unterreiter „Auffaelligkeiten"."""
+    """Unterreiter „Auffaelligkeiten" — ein **Stand**."""
 
+    #: Wann der Hintergrund-Auftrag diesen Stand gerechnet hat. Die
+    #: Oberflaeche zeigt ihn als „Stand: 14:30".
+    #:
+    #: Pflichtfeld: ein Stand ohne Zeitpunkt waere eine Zahlenreihe, der
+    #: niemand ansehen kann, ob sie von heute ist. Dass es **keinen**
+    #: Stand geben kann, sagt ``AuffaelligkeitenAntwortRead.stand``.
+    berechnet_am: datetime
     von: date
     bis: date
     fenster_tage: int
@@ -322,6 +427,25 @@ class AuffaelligkeitenRead(BaseModel):
     wartend: list[WartendeRegelRead]
     #: Wie viele Faelle weggeklickt und damit ausgeblendet sind.
     weggeklickt_gesamt: int
+
+
+class AuffaelligkeitenAntwortRead(BaseModel):
+    """Die Antwort des Unterreiters: ein Stand — oder noch keiner.
+
+    **Ein Feld und nicht zwei.** ``stand`` ist ``None``, solange kein
+    Schnappschuss vorliegt: nach dem ersten Start, nach der Migration,
+    oder wenn eine gespeicherte Zeile zu einem anderen Programmstand
+    gehoert (``schnappschuss.aus_json``). Die Oberflaeche sagt dann „wird
+    berechnet".
+
+    **Und nicht eine leere Liste.** Eine Antwort mit null
+    Auffaelligkeiten hiesse „nichts gefunden", und das ist das Gegenteil
+    von „noch nicht gerechnet" (Paragraph 5.79: ein Melder, der nichts
+    gesehen hat, darf nicht gruen melden). Ein Fehler waere es auch
+    nicht — es ist ein Zustand, der sich von selbst erledigt.
+    """
+
+    stand: AuffaelligkeitenRead | None
 
 
 class WegklickenRequest(BaseModel):
@@ -365,3 +489,9 @@ class TippsRead(BaseModel):
     #: Wie viele Tage in Folge ein Fall bestehen muss, damit er hier
     #: erscheint. Steht in der Antwort, weil die Kachel es erklaert.
     min_tage_folge: int
+    #: Wann der Stand gerechnet wurde, aus dem diese Tipps kommen.
+    #: ``None`` heisst „es gibt noch keinen" — die Kachel sagt dann
+    #: „wird berechnet" und **nicht** „keine Tipps". Eine leere Kachel
+    #: heisst „es gibt nichts zu verbessern", und das waere hier eine
+    #: Behauptung (Paragraph 5.79).
+    berechnet_am: datetime | None

@@ -88,6 +88,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                     anteil_pct=None,
                     tage_in_folge=None,
                     betroffene=(z.nummer,),
+                    schwere=faktor,
                     zahlen={
                         "rate_k_je_h": str(eigene),
                         "median_k_je_h": str(mitte),

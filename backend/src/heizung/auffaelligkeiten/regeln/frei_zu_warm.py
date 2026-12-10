@@ -26,6 +26,7 @@ from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auffaelligkeiten.helfer import (
     freie_stunden,
     freie_tage,
+    gaestezimmer,
     gewogenes_mittel,
     grad,
 )
@@ -37,7 +38,7 @@ SCHLUESSEL = "frei_zu_warm"
 def pruefe(lage: Datenlage) -> list[Befund]:
     settings = get_settings()
     befunde: list[Befund] = []
-    for zimmer in lage.zimmer:
+    for zimmer in gaestezimmer(lage):
         if zimmer.soll_frei_c is None:
             continue
         tage = freie_tage(lage, zimmer)
@@ -78,6 +79,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=None,
                 tage_in_folge=tage,
                 betroffene=(zimmer.nummer,),
+                schwere=mittel - grenze,
                 zahlen={
                     "freie_tage": str(tage),
                     "mittel_c": str(mittel),
