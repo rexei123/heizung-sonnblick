@@ -25,6 +25,28 @@ import { expect, test, type Page, type Route } from "./fixtures";
  *    Hinweis, dass hier etwas anklickbar ist.
  * 4. **Die Symbole erben die Farbe.**
  *
+ * **Zu Punkt 2: die Farbe allein belegt kein Überfahren (08.12.2026).**
+ * Geprüft wird, dass die Schrift schwarz **bleibt** — und schwarz ist sie
+ * in Ruhe auch. Der Test bestand deshalb genauso, wenn der Zeiger den
+ * Knopf nie erreichte: er konnte nicht flattern, prüfte aber auch nicht,
+ * was sein Name sagt (Paragraph 5.55 — ein grüner Lauf, der nichts
+ * geprüft hat).
+ *
+ * Den Nachweis trägt jetzt die **Unterstreichung**: sie kommt nur im
+ * Hover-Zustand, und alle drei Knöpfe teilen dafür eine Klasse
+ * (`GERAETE_AKTION_KLASSEN` mit `hover:underline`). Erst danach wird die
+ * Farbe geprüft. Dass der Ausgangszustand `none` ist, steht als eigene
+ * Zeile davor — ohne sie wäre eine dauerhaft sichtbare Unterstreichung
+ * ein Nachweis, der nichts nachweist, also derselbe Fehler eine Ebene
+ * tiefer.
+ *
+ * **Das Überfahren wird dabei wiederholt**, aus dem gemessenen Grund im
+ * Modulkopf von `zimmerliste-knopffarbe.spec.ts`: die Knöpfe tragen
+ * Material-Symbole, beim Schriftwechsel wandert ihr Kasten unter dem
+ * Zeiger weg, und Chromium rechnet `:hover` an Mausbewegungen neu, nicht
+ * an Layout-Änderungen. Eine neue hover-abhängige Zusicherung hier ohne
+ * diese Form hätte den Flatterfall aus PR #460 neu eingebaut.
+ *
  * **Die Farben kommen zur Laufzeit aus `globals.css`**, nicht als Hex in
  * den Test: eine Zahl hier wäre eine zweite Wahrheit und beim ersten
  * Nachjustieren am Token falsch. Der Helfer dafür steht auch in
@@ -179,9 +201,30 @@ test.describe("Geräte-Aktionen auf der Zimmerseite: Schrift schwarz", () => {
 
     const schwarz = await token(page, "--color-text-primary");
 
+    // Ausgangszustand, und ohne ihn wäre der Nachweis unten wertlos: eine
+    // Unterstreichung, die immer da ist, belegt kein Überfahren. Der
+    // Zeiger liegt hier noch auf dem Reiter, nicht auf den Knöpfen.
     for (const name of AKTIONEN) {
       const knopf = page.getByRole("button", { name, exact: true });
-      await knopf.hover();
+      await expect(knopf).toHaveCSS("text-decoration-line", "none");
+    }
+
+    for (const name of AKTIONEN) {
+      const knopf = page.getByRole("button", { name, exact: true });
+
+      // Erst belegen, dass das Überfahren gewirkt hat — die
+      // Unterstreichung kommt nur im Hover-Zustand. Ohne diesen Schritt
+      // bestünde der Test auch dann, wenn der Zeiger den Knopf nie
+      // erreicht hat, denn die Schriftfarbe ist in Ruhe dieselbe
+      // (Modulkopf, 08.12.2026). Die Wiederholung bewegt die Maus
+      // erneut, falls der Kasten beim Schriftwechsel weggewandert ist.
+      await expect(async () => {
+        await knopf.hover();
+        await expect(knopf).toHaveCSS("text-decoration-line", "underline", { timeout: 1_000 });
+      }).toPass({ timeout: 10_000, intervals: [250, 500, 1_000] });
+
+      // Jetzt liegt der Zeiger nachweislich auf dem Knopf, und erst jetzt
+      // sagt diese Zeile etwas über das Überfahren.
       await expect(knopf).toHaveCSS("color", schwarz);
     }
   });

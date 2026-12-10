@@ -137,8 +137,20 @@ class Vergleichsgruppe:
     zimmer_mit_daten: int
     innen_mittel_c: Decimal | None
     #: Ventilstunden-Prozent **je Zimmer mit Daten**, nie als Summe
-    #: (Modulkopf). Und nie kWh.
+    #: (Modulkopf). Und nie kWh. Bleibt in der Antwort; die Oberflaeche
+    #: zeigt seit dem 08.12.2026 ``ventil_mittel_pct``.
     heizbedarf_index_je_zimmer: Decimal | None
+    #: **Die Hauptzahl der Gruppe**: mittlere Ventiloeffnung in Prozent,
+    #: zweistufig wie ``innen_mittel_c`` — erst je Zimmer, dann ueber die
+    #: Zimmer der Gruppe. Im Gegensatz zu ``heizbedarf_index_je_zimmer``
+    #: haengt sie nicht an der Fensterlaenge: 26,6 % sind in sieben wie in
+    #: dreissig Tagen dasselbe, 464177 Ventilstunden-% nicht.
+    ventil_mittel_pct: Decimal | None
+    #: Zimmer mit Ventil-Messwerten. Kann kleiner sein als
+    #: ``zimmer_mit_daten`` — ein Thermostat kann Temperatur melden und
+    #: die Ventilstellung nicht. Nenner von ``ventil_mittel_pct`` und
+    #: Gewicht beim Falten der Himmelsrichtungen.
+    zimmer_mit_ventil: int
     #: Anteil der belegten Messwerte, die das Soll halten.
     komfortquote_pct: int | None
     uebersteuerungen_hoch: int
@@ -198,10 +210,28 @@ _WERTE_SQL = """
         SELECT gruppe, avg(innen) AS innen
         FROM je_zimmer
         GROUP BY 1
+    ), ventil_je_zimmer AS (
+        -- Eigene Stufe und nicht eine Spalte in ``je_zimmer``: dort
+        -- filtert ``temperature IS NOT NULL``, und ein Messwert ohne
+        -- Temperatur kann eine Ventilstellung tragen (08.12.2026). Mit
+        -- demselben Filter waere die Hauptzahl stillschweigend die
+        -- Ventilstellung der Messwerte *mit* Temperatur.
+        SELECT gruppe, room_id, avg(valve_position) AS ventil
+        FROM zeilen
+        WHERE gruppe IS NOT NULL AND valve_position IS NOT NULL
+        GROUP BY 1, 2
+    ), ventil_je_gruppe AS (
+        SELECT gruppe,
+               avg(ventil) AS ventil,
+               count(*) AS zimmer_mit_ventil
+        FROM ventil_je_zimmer
+        GROUP BY 1
     )
     SELECT z.gruppe,
            count(DISTINCT z.room_id) AS zimmer_mit_daten,
            i.innen AS innen,
+           v.ventil AS ventil,
+           coalesce(v.zimmer_mit_ventil, 0) AS zimmer_mit_ventil,
            sum(z.valve_position) AS ventil_summe,
            count(*) AS messwerte,
            count(*) FILTER (
@@ -213,8 +243,9 @@ _WERTE_SQL = """
            ) AS komfort_erfuellt
     FROM zeilen z
     LEFT JOIN innen_je_gruppe i ON i.gruppe = z.gruppe
+    LEFT JOIN ventil_je_gruppe v ON v.gruppe = z.gruppe
     WHERE z.gruppe IS NOT NULL
-    GROUP BY z.gruppe, i.innen
+    GROUP BY z.gruppe, i.innen, v.ventil, v.zimmer_mit_ventil
 """
 
 # Eine Zeile **je Zimmer**, nicht je Gruppe: dieselbe Zuordnung zaehlt
@@ -305,6 +336,8 @@ async def lies_vergleich(
                 zimmer=zimmer.get(schluessel, 0),
                 zimmer_mit_daten=mit_daten,
                 innen_mittel_c=_q1(getattr(w, "innen", None)),
+                ventil_mittel_pct=_q1(getattr(w, "ventil", None)),
+                zimmer_mit_ventil=int(getattr(w, "zimmer_mit_ventil", 0) or 0),
                 heizbedarf_index_je_zimmer=(
                     (Decimal(int(ventil_summe)) * takt_h / Decimal(mit_daten)).quantize(
                         Decimal("0.1")
@@ -394,12 +427,15 @@ class _GefalteneWerte:
 
     def __init__(self) -> None:
         self.zimmer_mit_daten = 0
+        self.zimmer_mit_ventil = 0
         self.ventil_summe: int | None = None
         self.messwerte = 0
         self.komfort_gesamt = 0
         self.komfort_erfuellt = 0
         self._innen_gewicht = 0
         self._innen_summe = Decimal(0)
+        self._ventil_gewicht = 0
+        self._ventil_summe = Decimal(0)
 
     def aufnehmen(self, zeile: object) -> None:
         self.zimmer_mit_daten += int(getattr(zeile, "zimmer_mit_daten", 0) or 0)
@@ -414,12 +450,28 @@ class _GefalteneWerte:
         if innen is not None and gewicht > 0:
             self._innen_summe += Decimal(str(innen)) * gewicht
             self._innen_gewicht += gewicht
+        # Eigenes Gewicht: die Zahl der Zimmer **mit Ventildaten**. Mit
+        # ``zimmer_mit_daten`` zu waegen waere beinahe richtig und in
+        # genau dem Fall falsch, in dem ein Zimmer Temperatur meldet und
+        # die Ventilstellung nicht.
+        ventil = getattr(zeile, "ventil", None)
+        ventilgewicht = int(getattr(zeile, "zimmer_mit_ventil", 0) or 0)
+        self.zimmer_mit_ventil += ventilgewicht
+        if ventil is not None and ventilgewicht > 0:
+            self._ventil_summe += Decimal(str(ventil)) * ventilgewicht
+            self._ventil_gewicht += ventilgewicht
 
     @property
     def innen(self) -> Decimal | None:
         if self._innen_gewicht == 0:
             return None
         return self._innen_summe / self._innen_gewicht
+
+    @property
+    def ventil(self) -> Decimal | None:
+        if self._ventil_gewicht == 0:
+            return None
+        return self._ventil_summe / self._ventil_gewicht
 
 
 class _Richtungszahlen:

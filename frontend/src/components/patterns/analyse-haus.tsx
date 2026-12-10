@@ -6,10 +6,13 @@
  * Eine Zeile je Ortszeit-Tag, als Diagramm und als Tabelle, dazu die CSV
  * zum Weitergeben.
  *
- * **Die Einheit des Index kommt aus der Antwort.** Sie heißt
- * „Ventilstunden-%" und nie kWh — der Index ist ein Vergleichswert, kein
- * Verbrauch, und eine hier getippte Einheit wäre die Zahl, die jemand
- * gegen seine Gasrechnung hält (Spezifikation, Risiken).
+ * **Der Heizbedarf steht als Ventilöffnung in Prozent da** und nicht
+ * mehr als Rohzahl in „Ventilstunden-%" (08.12.2026). Die Rohzahl war
+ * eine Summe über Geräte und Zeit; auf Produktion stand `464177` in der
+ * Kachel, und mit dieser Zahl kann niemand etwas anfangen. Sie bleibt in
+ * der Antwort und in der CSV. Wo die Einheit noch auftaucht, kommt sie
+ * weiter **aus der Antwort** und nie als getippter Text: sie heißt nie
+ * kWh, und genau das nennt die Spezifikation unter Risiken.
  *
  * **Kein `new Date()` auf einen Kalendertag.** Die Tage kommen als
  * `YYYY-MM-DD`; `new Date("2026-12-05")` ist UTC-Mitternacht und westlich
@@ -33,7 +36,12 @@ import {
   YAxis,
 } from "recharts";
 
+import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
 import { ChartContainer } from "@/components/patterns/chart-container";
+import {
+  HeizbedarfKachel,
+  ventilProzent,
+} from "@/components/patterns/heizbedarf-kachel";
 import { Button } from "@/components/ui/button";
 import {
   fetchHausanalyse,
@@ -60,7 +68,7 @@ function prozent(wert: number | null): string {
 }
 
 export function AnalyseHaus({ bereich }: { bereich: AnalyseBereich }) {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "haus", bereich],
     queryFn: () => fetchHausanalyse(bereich),
   });
@@ -87,14 +95,12 @@ export function AnalyseHaus({ bereich }: { bereich: AnalyseBereich }) {
       </header>
 
       {isLoading ? (
-        <div
-          className="bg-surface-alt mt-4 h-72 animate-pulse rounded"
-          aria-busy="true"
-        />
+        <AnalyseSkelett hoehe="h-72" />
       ) : isError || data === undefined ? (
-        <p role="alert" className="text-error mt-4 text-sm">
-          Die Tageswerte sind nicht abrufbar.
-        </p>
+        <AnalyseFehler
+          gegenstand="Die Tageswerte"
+          onWiederholen={() => void refetch()}
+        />
       ) : data.tage.length === 0 ? (
         <p
           className="text-text-secondary mt-4 text-sm"
@@ -134,8 +140,6 @@ function Kennzahlen({ daten }: { daten: Hausanalyse }) {
   const k = useMemo(() => {
     let gewicht = 0;
     let innenSumme = 0;
-    let indexSumme = 0;
-    let indexTage = 0;
     let komfortSumme = 0;
     let komfortTage = 0;
     let panelSumme = 0;
@@ -144,10 +148,6 @@ function Kennzahlen({ daten }: { daten: Hausanalyse }) {
       if (t.innen_mittel_c !== null && t.messwerte > 0) {
         innenSumme += t.innen_mittel_c * t.messwerte;
         gewicht += t.messwerte;
-      }
-      if (t.heizbedarf_index !== null) {
-        indexSumme += t.heizbedarf_index;
-        indexTage += 1;
       }
       if (t.komfortquote_pct !== null) {
         komfortSumme += t.komfortquote_pct;
@@ -160,7 +160,6 @@ function Kennzahlen({ daten }: { daten: Hausanalyse }) {
     }
     return {
       innen: gewicht > 0 ? innenSumme / gewicht : null,
-      index: indexTage > 0 ? indexSumme : null,
       komfort: komfortTage > 0 ? Math.round(komfortSumme / komfortTage) : null,
       panel: panelTage > 0 ? panelSumme : null,
     };
@@ -174,12 +173,10 @@ function Kennzahlen({ daten }: { daten: Hausanalyse }) {
         hinweis="Tage nach Messwerten gewichtet"
         testId="analyse-haus-innen"
       />
-      <Kennzahl
-        bezeichnung="Heizbedarf"
-        wert={zahl(k.index, 0)}
-        hinweis={`${daten.index_einheit} — Vergleichswert, kein Verbrauch`}
-        testId="analyse-haus-index"
-      />
+      {/* Die Hauptzahl kommt fertig aus der Antwort — samt Vergleich
+          zum Vorzeitraum. Hier wird keine Summe mehr gebildet: eine
+          Summe über Tage hätte denselben Mangel wie die Rohzahl. */}
+      <HeizbedarfKachel heizbedarf={daten.heizbedarf} testId="analyse-haus-heizbedarf" />
       <Kennzahl
         bezeichnung="Komfortquote"
         wert={prozent(k.komfort)}
@@ -221,18 +218,24 @@ function Kennzahl({
 }
 
 /**
- * Index als Balken, Innen und Außen als Linien.
+ * Ventilöffnung als Balken, Innen und Außen als Linien.
  *
- * Zwei Achsen, weil zwei Größen: links der Index, rechts Grad Celsius.
+ * Zwei Achsen, weil zwei Größen: links Prozent, rechts Grad Celsius.
  * Eine gemeinsame Achse würde die Temperaturkurven zu einem flachen
  * Strich am Boden machen.
+ *
+ * Die linke Achse ist seit dem 08.12.2026 **auf 0 bis 100 festgelegt**.
+ * Eine mitwachsende Achse hätte aus einem milden Tag mit 4 Prozent
+ * einen hohen Balken gemacht — bei einer Prozentzahl mit festem Dach ist
+ * das irreführend, bei der alten Rohzahl ohne Dach war es
+ * unvermeidlich.
  */
 function Diagramm({ daten }: { daten: Hausanalyse }) {
   const reihen = useMemo(
     () =>
       daten.tage.map((t) => ({
         label: achsenLabel(t.tag),
-        index: t.heizbedarf_index,
+        ventil: t.ventil_mittel_pct,
         innen: t.innen_mittel_c,
         aussen: t.aussen_mittel_c,
       })),
@@ -257,7 +260,9 @@ function Diagramm({ daten }: { daten: Hausanalyse }) {
             stroke="var(--color-border)"
           />
           <YAxis
-            yAxisId="index"
+            yAxisId="ventil"
+            domain={[0, 100]}
+            unit=" %"
             width={60}
             tick={{ fill: "var(--color-text-tertiary)", fontSize: 12 }}
             stroke="var(--color-border)"
@@ -280,9 +285,9 @@ function Diagramm({ daten }: { daten: Hausanalyse }) {
           />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Bar
-            yAxisId="index"
-            dataKey="index"
-            name={`Heizbedarf (${daten.index_einheit})`}
+            yAxisId="ventil"
+            dataKey="ventil"
+            name="Ventilöffnung (%)"
             fill="var(--color-primary)"
             fillOpacity={0.55}
           />
@@ -339,7 +344,7 @@ function Tagestabelle({ daten }: { daten: Hausanalyse }) {
               Belegung
             </th>
             <th scope="col" className="py-2 pr-3 font-medium">
-              Heizbedarf
+              Ventilöffnung
             </th>
             <th scope="col" className="py-2 pr-3 font-medium">
               Komfort
@@ -385,7 +390,7 @@ function Tageszeile({ tag }: { tag: Haustag }) {
         </span>
       </td>
       <td className="py-2 pr-3 tabular-nums">
-        {zahl(tag.heizbedarf_index, 0)}
+        {ventilProzent(tag.ventil_mittel_pct)}
       </td>
       <td className="py-2 pr-3 tabular-nums">
         {prozent(tag.komfortquote_pct)}

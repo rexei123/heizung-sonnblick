@@ -19,9 +19,11 @@ aufeinanderfolgen oder nicht.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag, ZielArt
 from heizung.auffaelligkeiten.datenlage import Datenlage
-from heizung.auffaelligkeiten.helfer import freie_stunden, tage_in_folge
+from heizung.auffaelligkeiten.helfer import freie_stunden, gaestezimmer, tage_in_folge
 from heizung.config import get_settings
 
 SCHLUESSEL = "frei_ventil_offen"
@@ -30,7 +32,7 @@ SCHLUESSEL = "frei_ventil_offen"
 def pruefe(lage: Datenlage) -> list[Befund]:
     settings = get_settings()
     befunde: list[Befund] = []
-    for zimmer in lage.zimmer:
+    for zimmer in gaestezimmer(lage):
         offen = [
             s
             for s in freie_stunden(lage, zimmer.room_id)
@@ -68,6 +70,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=None,
                 tage_in_folge=tage_in_folge(s.ort.date() for s in offen),
                 betroffene=(zimmer.nummer,),
+                schwere=Decimal(len(offen)),
                 zahlen={
                     "stunden": str(len(offen)),
                     "hoechste_oeffnung_pct": str(hoechstes),

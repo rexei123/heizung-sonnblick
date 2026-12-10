@@ -8435,6 +8435,36 @@ ein Datum, jeder Verweis ein Ziel
 ob der Text stimmt. Dafür steht in jedem Pull Request die Zeile
 `Handbuch: angepasst / nicht nötig, weil …`.
 
+### Welches Markdown ein Artikel versteht
+
+Der Parser ist ein eigener, kleiner
+(`frontend/src/lib/handbuch/markdown.ts`) — kein `marked`, kein `remark`,
+und bewusst kein HTML aus der Datei in die Seite. Er kennt:
+
+| Schreibweise | Ergebnis |
+|---|---|
+| `#` oder `##` am Zeilenanfang | Abschnitt — steht im Verzeichnis und in der Suche |
+| `###` bis `######` | Zwischenüberschrift, alle auf derselben Stufe dargestellt |
+| `- Punkt` / `1. Punkt` | Liste |
+| <code>&#124; a &#124; b &#124;</code> mit Trennzeile | Tabelle |
+| `> Satz` | Zitatblock |
+| `---` allein in einer Zeile | Trennlinie |
+| `**fett**`, `` `code` ``, `[Text](Ziel)` | im Fließtext |
+| `{{werte}}`, `{{karte}}` | lebender Inhalt aus der Datenbank |
+
+**Alles andere wird als Text gezeigt**, nicht weggelassen — eine Zeile,
+die der Parser nicht kennt, soll sichtbar falsch aussehen und nicht
+verschwinden. Eine Raute ohne Leerzeichen dahinter (`#stichwort`) ist
+deshalb gewöhnlicher Text.
+
+Bis zum 08.12.2026 war das für `####` anders: der Parser erkannte nur
+`##` und `###`, verwarf die Zeile aber im Absatz-Zweig — und **hing
+dabei endlos**. Eine einzige vierstufige Überschrift in einem Artikel hat
+damit `next build` mit `JavaScript heap out of memory` abgebrochen. Seit
+dem Fix verbraucht jeder Schleifendurchlauf mindestens eine Zeile, und
+ein Verstoß dagegen wirft eine Ausnahme mit der Zeilennummer statt den
+Speicher zu füllen.
+
 ### Vier Seiten sind leer, und das Handbuch sagt es
 
 `Profile`, `Temperaturverlauf`, `Gateway` und `Saison` sind Platzhalter —

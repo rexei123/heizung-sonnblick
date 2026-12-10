@@ -22,9 +22,15 @@
  * stillschweigend wegläßt, ist schlimmer als eines, das sie unformatiert
  * zeigt — die zweite Variante sieht man.
  *
- * **Umfang:** `##`/`###`-Überschriften, Absätze, Listen mit `-` und
- * `1.`, Tabellen, Zitatblöcke mit `>`, Trennlinien `---`, und inline
- * `**fett**`, `` `code` `` sowie `[Text](Ziel)`.
+ * **Umfang:** Überschriften mit ein bis sechs `#`, Absätze, Listen mit
+ * `-` und `1.`, Tabellen, Zitatblöcke mit `>`, Trennlinien `---`, und
+ * inline `**fett**`, `` `code` `` sowie `[Text](Ziel)`.
+ *
+ * Dargestellt werden nur **zwei** Stufen (`Block.stufe` ist 2 oder 3):
+ * `#` und `##` werden Stufe 2, `###` und tiefer werden Stufe 3. Tiefer
+ * zu schachteln ist in einem Handbuchartikel keine Gliederung mehr,
+ * sondern ein Hinweis darauf, dass der Artikel geteilt gehört — und das
+ * ist eine Frage an den Text, nicht an den Parser.
  *
  * **Marken für lebende Inhalte:** eine Zeile `{{werte}}` oder
  * `{{karte}}` wird ein eigener Block, den die Anzeige durch eine
@@ -111,11 +117,37 @@ function istTrennzeile(zeile: string): boolean {
 }
 
 /**
+ * Eine Überschriftenzeile: ein bis sechs `#`, Leerzeichen, Text.
+ *
+ * **Steht als Konstante, weil zwei Stellen sie brauchen** — die
+ * Erkennung und der Abbruch des Absatz-Zweigs. Genau das Auseinanderlaufen
+ * dieser beiden hat am 08.12.2026 den Build aufgehängt: erkannt wurden
+ * `##|###`, abgebrochen wurde bei jedem `#`. Eine `####`-Zeile fiel
+ * dadurch in den Absatz-Zweig, der sofort abbrach, ohne die Zeile zu
+ * verbrauchen — die äußere Schleife lief endlos und schob leere Absätze
+ * nach, bis der Speicher voll war (`JavaScript heap out of memory` in
+ * der Build-Stufe „Collecting page data"). Ein Handbuchartikel mit einer
+ * vierstufigen Überschrift hat damit das ganze Frontend nicht mehr
+ * gebaut.
+ *
+ * Eine Zeile wie `#kein-leerzeichen` ist **keine** Überschrift und
+ * deshalb gewöhnlicher Absatztext — beide Stellen sehen das jetzt gleich.
+ */
+const UEBERSCHRIFT = /^(#{1,6})\s+(.*)$/;
+
+/**
  * Markdown zu Blöcken.
  *
  * Ein Zeilen-Durchlauf ohne Rekursion: verschachtelte Listen gibt es im
  * Handbuch nicht, und sie zu erlauben hieße, einen Parser zu bauen, den
  * niemand mehr liest.
+ *
+ * **Jeder Durchlauf verbraucht mindestens eine Zeile.** Der Wächter am
+ * Schleifenende setzt das durch: rührt sich `i` nicht, wirft die
+ * Funktion. Das ist die unangenehme von zwei Möglichkeiten und die
+ * richtige — die andere ist ein Build, der ohne Meldung minutenlang
+ * Speicher frisst und dann mit einem V8-Stacktrace stirbt, der die
+ * Ursache nicht nennt. Eine Ausnahme nennt die Zeile.
  */
 export function parseMarkdown(quelle: string): Block[] {
   const zeilen = quelle.replace(/\r\n/g, "\n").split("\n");
@@ -123,6 +155,7 @@ export function parseMarkdown(quelle: string): Block[] {
   let i = 0;
 
   while (i < zeilen.length) {
+    const begonnenBei = i;
     const zeile = zeilen[i];
     const gekappt = zeile.trim();
 
@@ -145,12 +178,15 @@ export function parseMarkdown(quelle: string): Block[] {
       continue;
     }
 
-    const ueber = /^(##|###)\s+(.*)$/.exec(gekappt);
+    const ueber = UEBERSCHRIFT.exec(gekappt);
     if (ueber !== null) {
       const text = ueber[2].trim();
       blöcke.push({
         art: "ueberschrift",
-        stufe: ueber[1].length === 2 ? 2 : 3,
+        // `#` und `##` sind die Gliederung des Artikels (sie stehen im
+        // Verzeichnis und im Suchindex), alles Tiefere ist eine
+        // Zwischenüberschrift. Siehe Modulkopf.
+        stufe: ueber[1].length <= 2 ? 2 : 3,
         text,
         anker: anker(text),
       });
@@ -211,7 +247,7 @@ export function parseMarkdown(quelle: string): Block[] {
       if (
         z === "" ||
         z === "---" ||
-        z.startsWith("#") ||
+        UEBERSCHRIFT.test(z) ||
         z.startsWith("> ") ||
         z.startsWith("| ") ||
         listenMuster.test(z) ||
@@ -223,6 +259,17 @@ export function parseMarkdown(quelle: string): Block[] {
       i += 1;
     }
     blöcke.push({ art: "absatz", teile: inline(absatz.join(" ")) });
+
+    if (i === begonnenBei) {
+      // Unerreichbar, solange jeder Zweig oben eine Zeile verbraucht —
+      // und genau das war am 08.12.2026 nicht mehr der Fall. Siehe den
+      // Kommentar an `UEBERSCHRIFT`.
+      throw new Error(
+        `parseMarkdown: Zeile ${begonnenBei + 1} wurde nicht verbraucht ` +
+          `(${JSON.stringify(zeilen[begonnenBei])}). Das ist ein Fehler im ` +
+          `Parser, kein Fehler im Artikel.`,
+      );
+    }
   }
 
   return blöcke;

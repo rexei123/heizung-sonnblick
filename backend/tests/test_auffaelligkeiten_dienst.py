@@ -38,7 +38,7 @@ import pytest_asyncio
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from heizung.auffaelligkeiten import dienst
+from heizung.auffaelligkeiten import dienst, schnappschuss
 from heizung.auffaelligkeiten.basis import Befund, Kategorie, Regel, Umfang, Vorschlag
 from heizung.auffaelligkeiten.datenlage import Datenlage
 from heizung.auth.password import hash_password
@@ -923,3 +923,72 @@ async def test_der_ganze_durchgang_laeuft_gegen_echte_tabellen(session: AsyncSes
         assert fall.befund.vorschlag.text
         assert 1 <= fall.nummer <= 20
         assert fall.befund.schluessel.startswith(fall.befund.regel)
+
+
+@db
+@pytest.mark.asyncio
+async def test_der_schnappschuss_ueberlebt_die_datenbank(session: AsyncSession) -> None:
+    """Rechnen, ablegen, lesen — und die Tabelle haelt **eine** Zeile.
+
+    Der Weg des Hintergrund-Auftrags, gegen echtes Postgres: ohne diesen
+    Test waere die Zusicherung „der Abruf liest eine Zeile" nur gegen
+    Ersatzdaten geprueft, und ``JSONB`` mit ``Decimal`` als Zeichenkette
+    ist genau die Naht, an der so etwas schiefgeht (Paragraph 5.50).
+    """
+    await session.execute(text("DELETE FROM auffaelligkeiten_stand"))
+    await session.commit()
+
+    gerechnet = await dienst.rechne(session, jetzt=BIS)
+    erster = await schnappschuss.schreibe_stand(session, gerechnet, dauer_ms=19300)
+    await session.commit()
+
+    gelesen = await schnappschuss.lies_stand(session)
+    assert gelesen is not None
+    stand, berechnet_am = gelesen
+    assert berechnet_am == erster
+    assert len(stand.faelle) == len(gerechnet.faelle)
+    assert stand.ab == gerechnet.ab
+    assert [f.befund.schluessel for f in stand.faelle] == [
+        f.befund.schluessel for f in gerechnet.faelle
+    ]
+
+    # Ein zweiter Lauf ersetzt den ersten. Zwei Staende waeren zwei
+    # Wahrheiten mit einer Reihenfolge, die jemand lesen muesste.
+    zweiter = await schnappschuss.schreibe_stand(session, gerechnet, dauer_ms=1)
+    await session.commit()
+    zeilen = (await session.execute(text("SELECT berechnet_am FROM auffaelligkeiten_stand"))).all()
+    assert len(zeilen) == 1
+    assert zeilen[0][0] == zweiter
+
+    await session.execute(text("DELETE FROM auffaelligkeiten_stand"))
+    await session.commit()
+
+
+@db
+@pytest.mark.asyncio
+async def test_der_auftrag_raeumt_beendete_wegklicks_auf(
+    session: AsyncSession, benutzer: int
+) -> None:
+    """Aufraeumen ist Sache des Auftrags, nicht des Abrufs (09.12.2026).
+
+    Bis dahin loeschte der **Lesevorgang** die Zeilen beendeter Faelle.
+    Jetzt tut es der Hintergrund-Auftrag, und der Abruf schreibt nicht
+    mehr (``dienst.vergessene_wegklicks``).
+    """
+    await dienst.wegklicken(
+        session,
+        regel="tags_hoch",
+        schluessel="tags_hoch:gibt-es-nicht-mehr",
+        zimmer=4,
+        anteil_pct=30,
+        user_id=benutzer,
+    )
+    await session.commit()
+    assert ("tags_hoch", "tags_hoch:gibt-es-nicht-mehr") in await dienst.weggeklickte(session)
+
+    gerechnet = await dienst.rechne(session, jetzt=BIS)
+    vergessen = await dienst.vergessene_wegklicks(session, dienst.gesehene_faelle(gerechnet))
+    await session.commit()
+
+    assert vergessen == 1
+    assert await dienst.weggeklickte(session) == {}

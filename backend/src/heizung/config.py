@@ -1051,6 +1051,16 @@ class Settings(BaseSettings):
     #: Regel 15: bis zu welcher Stunde der Ortszeit. Vorgabe 8.
     etage_morgens_bis_uhr: int = 8
 
+    #: Regel 15: an wie vielen Morgen des Fensters die Etage betroffen
+    #: sein muss. Vorgabe 3 (von sieben).
+    #:
+    #: Bis zum 09.12.2026 genuegte **einer**. Gemeldet wurden damit zwei
+    #: Etagen mit je einem kalten Morgen von acht — das ist ein kalter
+    #: Morgen und keine Etage, die morgens kalt ist. Die Zahl ist eine
+    #: Abwaegung und steht deshalb hier: hoeher heisst spaeter merken,
+    #: niedriger heisst oefter umsonst nachsehen.
+    etage_morgens_min_tage: int = 3
+
     #: Regel 16: welcher Anteil der belegten Zimmer betroffen sein muss,
     #: in Prozent. Vorgabe 40. Der Zeitanteil je Zimmer kommt aus
     #: ``ventil_anteil_pct``, die Ventilgrenze aus ``ventil_zu_pct``, der
@@ -1069,6 +1079,18 @@ class Settings(BaseSettings):
 
     #: Regel 17: welcher Zeitanteil, in Prozent. Vorgabe 50.
     gegenlauf_anteil_pct: Decimal = Decimal("50")
+
+    #: Regel 17: wie weit die Sollwerte zweier Thermostate einer Zone in
+    #: derselben Stunde auseinanderliegen duerfen, damit die Stunde
+    #: mitzaehlt, in Kelvin. Vorgabe 0,5.
+    #:
+    #: Verglichen werden **Stundenmittel** ueber die Meldungen der
+    #: Geraete, und die melden nicht im Gleichschritt. Auf Gleichheit zu
+    #: pruefen wuerde jede Stunde verwerfen, in der die Steuerung den
+    #: Sollwert verstellt hat — also genau die interessanten. Grosser
+    #: gewaehlt waere die Toleranz das Gegenteil ihrer Aufgabe: dann
+    #: zaehlen Bad und Zimmer wieder gegeneinander.
+    gegenlauf_soll_toleranz_k: Decimal = Decimal("0.5")
 
     #: Regel 18: wie viele Geraete gleichzeitig schwach sein muessen,
     #: damit ein **Sammeltausch** lohnt. Vorgabe 5. Die Spannungsgrenze
@@ -1107,6 +1129,28 @@ class Settings(BaseSettings):
     #: Prozentpunkte und nicht Prozent: von 20 auf 24 Prozent ist ein
     #: Fuenftel mehr, aber keine neue Lage. Von 20 auf 40 ist eine.
     wieder_anteil_plus_punkte: Decimal = Decimal("20")
+
+    #: Wie lange der Unterreiter „Auffaelligkeiten" hoechstens auf seine
+    #: Antwort wartet, in Sekunden. Vorgabe 12.
+    #:
+    #: **Ein Netz, keine Rechenzeit.** Gerechnet wird seit dem 09.12.2026
+    #: im Hintergrund (``tasks.auffaelligkeiten_tasks``); der Endpunkt
+    #: liest nur den Schnappschuss und braucht Millisekunden. Die Grenze
+    #: fasst den Fall, in dem **dieses Lesen** haengt — eine gesperrte
+    #: Tabelle, eine Verbindung, die nicht mehr antwortet.
+    #:
+    #: Zwoelf und nicht fuenfzehn: der Browser bricht nach 15 s von
+    #: selbst ab (``frontend/src/lib/api/client.ts``), und ein Abbruch im
+    #: Browser erzeugt keine Meldung, die jemand lesen kann — er erzeugt
+    #: eine rote Zeile in der Entwicklerkonsole. Die Grenze muss also
+    #: **vor** dem Browser greifen, damit der Betreiber „dauert zu lange"
+    #: sieht und nicht ein leeres Feld.
+    #:
+    #: Genau das war der Befund vom 09.12.2026: die Berechnung lief 19,3 s,
+    #: der Browser brach nach 15 s ab, und im Protokoll der Schnittstelle
+    #: stand keine Zeile — uvicorn schreibt seine Zugriffszeile erst,
+    #: wenn die Antwort rausgeht.
+    auffaellig_antwort_grenze_s: int = 12
 
     #: Tipps-Kachel: wie viele Tipps hoechstens erscheinen. Vorgabe 3 —
     #: die Spezifikation. Mehr waere eine Liste, und eine Liste liest

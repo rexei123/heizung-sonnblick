@@ -76,6 +76,7 @@ def pruefe(lage: Datenlage) -> list[Befund]:
                 anteil_pct=None,
                 tage_in_folge=tage_in_folge(tage),
                 betroffene=(zimmer.nummer,),
+                schwere=groesster,
                 zahlen={
                     "tage_mit_sturz": str(len(tage)),
                     "beobachtete_tage": str(len(stuerze)),
