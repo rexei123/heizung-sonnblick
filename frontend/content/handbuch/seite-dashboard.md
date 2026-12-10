@@ -140,6 +140,35 @@ nur stand es nirgends. „Geräte online" zeigte 102 von 103, und daraus
 liest niemand heraus, dass ein Bereich blind ist. Was zu tun ist, steht
 unter [Thermostat meldet nicht](/handbuch/ablauf-thermostat-still).
 
+**Engine sendet nicht** zählt die Thermostate, die mehr als ein Grad
+neben dem Wert stehen, den die Steuerung für sie vorgesehen hat — und
+für die es keine Erklärung dafür gibt. Nicht mitgezählt werden Zimmer
+mit laufender Übersteuerung, Geräte mit Kindersicherung und Geräte, die
+nur messen und nicht regeln; dort ist „kein Befehl" richtig.
+
+Die Zahl allein macht die Kachel **nicht** rot. Nach jedem Wechsel des
+Sollwerts stehen für einige Minuten Geräte neben ihrem Ziel — das ist der
+normale Weg eines Befehls, und die Zusatzzeile sagt dann „kurz nach einem
+Wechsel". Rot wird sie erst, wenn über **Stunden** kein Befehl mehr
+hinausgegangen ist, obwohl mindestens ein Gerät neben seinem Ziel steht —
+wie viele, ist eine Einstellung der Anlage und steht bewusst nicht hier
+(eine Zahl im Text wäre beim ersten Nachjustieren falsch). Dann nennt die Zusatzzeile die Dauer, und eine Mail
+geht an die Alarmadresse — mit einer Entwarnung, wenn es vorbei ist.
+
+Steht dort „noch kein Befehl gesendet", ist es der schärfere Fall: zu
+diesen Geräten gibt es überhaupt keinen Befehl in der Geschichte des
+Hauses, nicht nur länger keinen.
+
+**Warum es diese Kachel gibt.** Vom 28.11. bis zum 10.12.2026 hat die
+Steuerung im ganzen Haus keinen einzigen Sollwert mehr an ein Thermostat
+geschickt. Die Zimmer heizten nach dem Wert, der zuletzt im Gerät stand;
+69 Geräte in 39 Zimmern standen am Ende neben ihrem Ziel. Gefunden hat
+es der Betreiber, indem er die Temperaturen nachgerechnet hat — **das
+Dashboard war grün.** Jede Kachel hier prüfte einen Mechanismus (Takt,
+Funk, Meldealter), und jeder Mechanismus war in Ordnung. Keine prüfte,
+ob am Ende etwas ankommt. Was zu tun ist, steht unter
+[Zimmer zu kalt](/handbuch/ablauf-zimmer-zu-kalt).
+
 ## Plattenplatz
 
 Zeigt, wie voll die Festplatte des Servers ist — dieselbe Zahl, die

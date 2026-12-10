@@ -331,6 +331,27 @@ worauf gewartet wird: „wartet auf Wetterdaten: 5 von 14 Tagen". Sie
 werden nicht weggelassen — eine fehlende Regel sähe aus wie eine, die
 nichts gefunden hat.
 
+**Der Hinweis über der Liste: „Daten vor dem … nur eingeschränkt
+aussagekräftig".** Vom 28.11. bis zum 10.12.2026 hat die Steuerung keine
+Sollwerte an die Thermostate geschickt — die Zimmer heizten nach dem
+Wert, der zuletzt im Gerät stand, und sind nie abgekühlt. Reicht der
+gewählte Zeitraum in diese Tage hinein, steht der Hinweis über der
+Befundliste und nennt den Tag, ab dem wieder gesteuert wurde. Die Befunde
+darunter sind richtig gerechnet; sie beschreiben nur eine Anlage, die
+nicht geregelt wurde. Der Hinweis verschwindet von selbst, sobald der
+Zeitraum ganz hinter diesem Tag liegt.
+
+**Die Regel „Zu früh vorgeheizt" schweigt bis zwei Wochen danach** und
+steht in der Liste der wartenden Regeln, mit dem Tag, ab dem sie wieder
+urteilt. Sie vergleicht, wann ein Zimmer anfängt zu heizen, mit dem
+Zeitpunkt, zu dem es warm sein muss — und in ungeregelten Tagen war
+jedes Zimmer von Anfang an warm. Ein Befund daraus würde zum Späterlegen
+der Vorheizzeit auffordern und damit kalte Zimmer bei der Anreise
+erzeugen. Zwei Wochen, weil das Auswertungsfenster selbst eine Woche
+lang ist: erst danach liegen die vollen sieben Tage im geregelten
+Betrieb.
+
+
 **In der Karte stehen keine Messfelder mehr** (seit 10.12.2026).
 Darunter standen Zeilen wie „faktor: 4.2" und „median vorlauf h: 8.00" —
 die Zwischenwerte, mit denen die Regel gerechnet hat. Was davon zählt,

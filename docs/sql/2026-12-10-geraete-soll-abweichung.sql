@@ -142,6 +142,13 @@ SELECT r.number                                   AS zimmer,
   JOIN device d        ON d.id  = l.device_id
                       AND d.kind = 'thermostat'
                       AND d.retired_at IS NULL
+                      -- Nachtrag 10.12.2026 (Punkt 7 des Auftrags): nur
+                      -- messende Geraete bekommen bewusst keinen Sollwert.
+                      -- Sie standen in der ersten Fassung mit in der Liste
+                      -- und waren zwei der gemeldeten Zeilen -- eine
+                      -- Abweichung, die niemand beheben kann, in einer
+                      -- Liste, die zum Handeln auffordert.
+                      AND d.measure_only IS NOT TRUE
   JOIN heating_zone hz ON hz.id = d.heating_zone_id
   JOIN room r          ON r.id  = hz.room_id
   JOIN eng             ON eng.room_id = r.id
@@ -201,6 +208,13 @@ SELECT count(*) AS geraete_ohne_abgleich,
   JOIN device d        ON d.id  = l.device_id
                       AND d.kind = 'thermostat'
                       AND d.retired_at IS NULL
+                      -- Nachtrag 10.12.2026 (Punkt 7 des Auftrags): nur
+                      -- messende Geraete bekommen bewusst keinen Sollwert.
+                      -- Sie standen in der ersten Fassung mit in der Liste
+                      -- und waren zwei der gemeldeten Zeilen -- eine
+                      -- Abweichung, die niemand beheben kann, in einer
+                      -- Liste, die zum Handeln auffordert.
+                      AND d.measure_only IS NOT TRUE
   JOIN heating_zone hz ON hz.id = d.heating_zone_id
   JOIN room r          ON r.id  = hz.room_id
   JOIN eng             ON eng.room_id = r.id
