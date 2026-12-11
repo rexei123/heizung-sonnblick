@@ -89,7 +89,8 @@ var REPLY_COMMANDS = [
     0x04, // Antwort auf 0x04 (Firmware)
     0x46, // Antwort auf 0x46 (Fenstererkennung-Stand)
     0x15, // Antwort auf 0x15 (Grenzen am Geraet) — Sprint 23 T1
-    0x14  // Antwort auf 0x14 (Kindersicherung) — Format undokumentiert
+    0x14, // Antwort auf 0x14 (Kindersicherung) — Format undokumentiert
+    0x18  // Antwort auf 0x18 (Betriebsmodus) — 11.12.2026
 ];
 
 // Ein Reply-Frame traegt oft einen VOLLSTAENDIGEN Keep-alive dahinter.
@@ -151,10 +152,24 @@ function decodeUplink(input) {
     //
     // 0x14 (Kindersicherung abfragen) steht mit drin, obwohl das
     // Antwortformat NICHT dokumentiert ist: so landet die Antwort im
-    // unknown_reply-Zweig und traegt damit ein `report_type`. Ohne das
-    // greift der REPLY_REPORT_TYPES-Filter im Subscriber nicht, und
-    // _persist_uplink legt fuer eine Befehlsantwort eine
-    // sensor_reading-Zeile aus lauter NULL an.
+    // unknown_reply-Zweig und traegt damit ein `report_type`.
+    //
+    // **Korrektur vom 11.12.2026 (Paragraph 5.77).** Hier stand, ohne
+    // diesen Eintrag „greift der REPLY_REPORT_TYPES-Filter im Subscriber
+    // nicht, und _persist_uplink legt fuer eine Befehlsantwort eine
+    // sensor_reading-Zeile aus lauter NULL an". Der zweite Halbsatz
+    // stimmt, der erste nicht: `unknown_reply` steht **nicht** in
+    // `REPLY_REPORT_TYPES` (Subscriber, dort nachgesehen), der Filter
+    // greift also auch mit Eintrag nicht, und die NULL-Zeile entsteht
+    // trotzdem. Der Gewinn dieses Eintrags ist allein, dass der Frame
+    // nicht in `decodePeriodicReport` landet und dort als
+    // „unknown periodic report" verloren geht.
+    //
+    // **Die NULL-Zeile ist seit dem 11.12.2026 gewollt** — sie traegt
+    // `raw_payload`, und das ist der einzige Weg, auf dem die Antwort
+    // eines nicht dekodierten Befehls in unserer Datenbank landet. Wer
+    // einen Reply-Typ in `REPLY_REPORT_TYPES` eintraegt, nimmt diesen
+    // Weg weg und braucht dafuer eine Spalte.
     var cmd = bytes[0];
     if (REPLY_COMMANDS.indexOf(cmd) !== -1) {
         return decodeCommandReply(bytes);
@@ -529,6 +544,45 @@ function decodeCommandReply(bytes) {
                 temp_range_min: bytes[1],
                 temp_range_max: bytes[2]
             }, bytes, 3)
+        };
+    }
+
+    // 0x18 = Operational-Mode-Reply (11.12.2026, Befund "Ventil dauerhaft
+    // offen"). Vendor-Format: [0x18, modus], modus 00 = Handbetrieb,
+    // 01 = Zielwert, 02 = Zielwert mit externem Fuehler.
+    //
+    // Quelle: docs/vendor/mclimate-vicki/02-operational-modes.md
+    //         (docs.mclimate.eu, abgerufen 09.05.2026).
+    //
+    // **Nur fuers Lesen.** Der Modus wird hier dekodiert, damit er im
+    // Events-Tab und im `object` sichtbar ist. Es gibt keine Spalte
+    // dafuer und keinen Konsumenten im Backend; wer eine braucht, baut
+    // sie mit einer Migration und nicht mit einem stillen Seiteneffekt.
+    //
+    // **Die Laenge des Reply-Teils ist dokumentiert (2 Bytes), ein
+    // angehaengter Keep-alive wird trotzdem nicht gesucht.** Die
+    // Hersteller-Doku sagt nicht, ob dieser Reply einen traegt, und
+    // `mergeEmbeddedKeepalive` auf einen ungeprueften Versatz anzusetzen
+    // hiesse, bei passenden Bytes einen Keep-alive zu erfinden. Der
+    // Rohframe steht in `sensor_reading.raw_payload` -- dort ist er
+    // vollstaendig und nachrechenbar.
+    if (cmd === 0x18) {
+        if (bytes.length < 2) {
+            return {
+                data: { command: cmd, report_type: 'operational_mode_reply' },
+                errors: ['operational-mode reply too short (' + bytes.length + ' bytes, expected 2)']
+            };
+        }
+        var modus = bytes[1];
+        var MODUS_NAMEN = { 0: 'manual', 1: 'target_temperature', 2: 'external_sensor' };
+        return {
+            data: {
+                report_type: 'operational_mode_reply',
+                command: cmd,
+                operational_mode: modus,
+                operational_mode_name: MODUS_NAMEN[modus] || 'undocumented'
+            },
+            warnings: MODUS_NAMEN[modus] ? [] : ['undocumented operational mode 0x' + modus.toString(16)]
         };
     }
 

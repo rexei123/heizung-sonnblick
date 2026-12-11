@@ -168,6 +168,21 @@ async def _collect_zone_aggregates(
         return []
 
     # Juengstes Reading pro Device in einer Query (DISTINCT ON device_id).
+    #
+    # ``temperature IS NOT NULL`` (11.12.2026): nicht jede Zeile in
+    # ``sensor_reading`` traegt eine Temperatur. Eine **Befehlsantwort**,
+    # die der Codec nicht dekodiert, laeuft durch ``_persist_uplink`` und
+    # legt eine Zeile an, die ausser ``raw_payload`` und ``fcnt`` leer ist
+    # (Subscriber, ``REPLY_REPORT_TYPES`` — ``unknown_reply`` und
+    # ``operational_mode_reply`` stehen bewusst nicht darin, weil
+    # ``raw_payload`` dort der einzige Weg zur Antwort ist). Ohne diesen
+    # Filter wird so eine Zeile das „juengste Reading" des Geraets, und
+    # der Hausmittelwert verliert es, bis der naechste Keepalive kommt.
+    #
+    # Bei einer Abfrage an **alle** Thermostate zugleich verliert er fast
+    # alle. Es ist derselbe Filter, den ``services/zone_aggregates.py``
+    # an derselben Abfrage schon hat (Paragraph 5.53: eine Wahrheit, nicht
+    # zwei Fassungen derselben Abfrage).
     reading_rows = (
         await session.execute(
             select(
@@ -175,6 +190,7 @@ async def _collect_zone_aggregates(
                 SensorReading.temperature,
                 SensorReading.open_window,
             )
+            .where(SensorReading.temperature.is_not(None))
             .order_by(SensorReading.device_id, SensorReading.time.desc())
             .distinct(SensorReading.device_id)
         )

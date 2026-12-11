@@ -373,6 +373,103 @@ async def get_child_lock(dev_eui: str) -> str:
     return await send_raw_downlink(dev_eui, bytes([VICKI_CHILD_LOCK_GET]))
 
 
+# --- Betriebsmodus (11.12.2026, Befund „Ventil dauerhaft offen") ----------
+#
+# Hersteller-Doku ``docs/vendor/mclimate-vicki/02-operational-modes.md``
+# (abgerufen 09.05.2026):
+#
+#   ``00`` Handbetrieb     -- der Server gibt die Motorstellung vor.
+#                             **Werkseinstellung bis Firmware 3.4.**
+#   ``01`` Zielwert        -- der Server gibt die Zieltemperatur, das
+#                             Geraet regelt selbst. Werkseinstellung ab 3.5.
+#   ``02`` Zielwert mit externem Fuehler.
+#
+#   Setzen: ``0x0D{XX}``.  Lesen: ``0x18`` -> Antwort ``0x18{XX}``.
+#
+# **Warum es diese zwei Befehle ueberhaupt gibt, und nur diese zwei.**
+# Am 11.12.2026 melden vier Thermostate ein Ventil von durchgehend 100 %,
+# waehrend ihr Istwert 4 bis 15 K ueber ihrem Sollwert liegt; bei einem
+# ist belegt, dass die Motorstellung konstant 0 ist. Im Zielwert-Modus
+# ist das unmoeglich. Dieses Repo hat den Modus nie gesetzt -- die
+# vollstaendige Befehlsliste dieses Moduls kennt kein ``0x0D`` --, also
+# steht er auf der Werkseinstellung, und die ist unter Firmware 3.5 der
+# Handbetrieb.
+#
+# ``0x4F`` (Ventiloeffnung von Hand setzen) ist bewusst **nicht** hier.
+# Es wuerde den Handbetrieb **benutzen** statt ihn zu verlassen: der
+# Server muesste die Motorstellung dauerhaft fuehren, fuer jedes
+# betroffene Geraet, und die Anlage haette eine zweite Betriebsart, die
+# kein Melder ueberwacht. ``0x0D01`` stellt stattdessen den Zustand her,
+# den die uebrigen Thermostate ohnehin haben (Paragraph 0 S6).
+VICKI_MODE_GET_COMMAND: int = 0x18
+VICKI_MODE_SET_COMMAND: int = 0x0D
+
+#: Die drei Modi der Hersteller-Doku. Als Menge und nicht als
+#: Zahlenbereich: ``03`` ist nicht „etwas dazwischen", sondern
+#: undokumentiert, und ein undokumentierter Modus an einem Ventil in
+#: einem belegten Zimmer ist kein Experiment, das dieses Modul anbietet.
+VICKI_MODI: frozenset[int] = frozenset({0x00, 0x01, 0x02})
+
+#: Der Modus, in dem ein Thermostat dieser Anlage laufen soll.
+VICKI_MODUS_ZIELWERT: int = 0x01
+
+
+def mode_set_bytes(modus: int) -> bytes:
+    """Die Bytes des ``0x0D``-Befehls, ohne zu senden.
+
+    Oeffentlich aus demselben Grund wie ``ow_set_bytes``: ein Plan oder
+    ein Probelauf soll die Nutzlast **vor** dem Hardware-Eingriff nennen
+    koennen. Ein ungueltiger Wert scheitert damit an dieser Funktion und
+    nicht am Geraet.
+
+    :raises ValueError: bei einem Modus, den die Hersteller-Doku nicht
+        nennt.
+    """
+    if modus not in VICKI_MODI:
+        raise ValueError(
+            f"Betriebsmodus 0x{modus:02X} ist nicht dokumentiert; "
+            f"erlaubt sind {sorted(f'0x{m:02X}' for m in VICKI_MODI)}"
+        )
+    return bytes([VICKI_MODE_SET_COMMAND, modus])
+
+
+async def get_operational_mode(dev_eui: str) -> str:
+    """Sendet ``0x18`` -- fragt den Betriebsmodus ab.
+
+    **Ohne Wirkung am Ventil.** Der Befehl liest; das Geraet antwortet
+    asynchron mit ``0x18{XX}``, angehaengt an einen seiner naechsten
+    Uplinks (Class A, also wenn es selbst sendet).
+
+    Nicht ``confirmed``: die Antwort kommt als Uplink, nicht als
+    Bestaetigung des Stacks -- dieselbe Begruendung wie bei
+    ``query_firmware_version``.
+
+    **Wo die Antwort landet.** Der Codec dekodiert sie seit dem
+    11.12.2026 zu ``operational_mode``; unabhaengig davon steht der
+    Rohframe in ``sensor_reading.raw_payload``, und das zweite Byte ist
+    der Modus. Der Rohweg ist der verlaesslichere: er braucht kein
+    Einfuegen des Codecs in die ChirpStack-Oberflaeche (Paragraph 5.22).
+    """
+    return await send_raw_downlink(dev_eui, bytes([VICKI_MODE_GET_COMMAND]))
+
+
+async def set_operational_mode(dev_eui: str, modus: int) -> str:
+    """Sendet ``0x0D{XX}`` -- stellt den Betriebsmodus.
+
+    ``confirmed=True``: derselbe Grund wie bei der Kindersicherung. Ein
+    verlorener Frame wuerde einen Moduswechsel vortaeuschen, der nicht
+    sitzt, und das Geraet regelte weiter nicht. Die Bestaetigung des
+    Stacks sagt, dass der Frame ankam; ob der Modus sitzt, sagt erst ein
+    erneutes ``0x18``. Beides ist noetig (Paragraph 0 S7).
+
+    **Dieser Befehl aendert, wie das Geraet heizt.** Er ist hier, damit
+    ein freigegebener Eingriff nicht als handgeschriebene Rohnutzlast
+    laufen muss -- nicht, damit er beilaeufig gerufen wird. Es gibt
+    keinen Endpunkt und keinen Task, der ihn aufruft.
+    """
+    return await send_raw_downlink(dev_eui, mode_set_bytes(modus), confirmed=True)
+
+
 async def send_setpoint(dev_eui: str, setpoint_c: int) -> str:
     """Publiziert einen Setpoint-Downlink (0x51).
 

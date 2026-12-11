@@ -29,12 +29,15 @@ import pytest
 
 from heizung.services.downlink_adapter import (
     VICKI_FW_QUERY_COMMAND,
+    VICKI_MODE_GET_COMMAND,
+    VICKI_MODUS_ZIELWERT,
     VICKI_OW_GET_COMMAND,
     VICKI_TEMP_RANGE_GET_COMMAND,
     VICKI_TEMP_RANGE_SET_COMMAND,
     _encode_ow_set_payload,
     _encode_setpoint_payload,
     _encode_temp_range_payload,
+    mode_set_bytes,
 )
 from heizung.services.mqtt_subscriber import REPLY_REPORT_TYPES
 
@@ -672,3 +675,78 @@ def test_codec_mirror_temp_range_reply_decoder() -> None:
     # Und dass der Reply-Typ im Subscriber bekannt ist — sonst landet die
     # Antwort im ``unknown_reply``-Zweig und wird nie gespeichert.
     assert "temp_range_reply" in REPLY_REPORT_TYPES
+
+
+# ---------------------------------------------------------------------------
+# Betriebsmodus 0x18 / 0x0D (11.12.2026, Befund "Ventil dauerhaft offen")
+# ---------------------------------------------------------------------------
+#
+# Diese Befehle hat die Anlage noch nie gesendet. Sie entstehen, weil vier
+# Thermostate ein Ventil von durchgehend 100 % melden, obwohl ihr Istwert
+# deutlich ueber dem Sollwert liegt — im Zielwert-Modus unmoeglich, in der
+# Werkseinstellung unter Firmware 3.5 (Handbetrieb) erwartbar.
+
+
+def test_mode_set_bytes_baut_die_drei_dokumentierten_modi() -> None:
+    """``0x0D{XX}``, Vendor-Doku ``02-operational-modes.md``.
+
+    Die Bytes stehen hier **als Literal** und nicht als Aufruf derselben
+    Funktion, die sie baut — sonst prueft der Test nur, dass eine Funktion
+    sich selbst gleicht.
+    """
+    assert mode_set_bytes(0x00) == b"\x0d\x00"
+    assert mode_set_bytes(0x01) == b"\x0d\x01"
+    assert mode_set_bytes(0x02) == b"\x0d\x02"
+
+
+def test_der_zielwert_modus_ist_01() -> None:
+    """Die Konstante, auf die ein Eingriff sich beruft.
+
+    Eine 1 an der Aufrufstelle waere dieselbe Zahl und eine zweite
+    Wahrheit: wer sie liest, weiss nicht, ob sie „Zielwert" meint oder
+    „das erste Element".
+    """
+    assert VICKI_MODUS_ZIELWERT == 0x01
+    assert mode_set_bytes(VICKI_MODUS_ZIELWERT) == b"\x0d\x01"
+
+
+@pytest.mark.parametrize("modus", [0x03, 0x04, 0xFF, -1, 0x10])
+def test_ein_undokumentierter_modus_wird_abgewiesen(modus: int) -> None:
+    """**Das ist die eigentliche Aussage dieses Tests.**
+
+    Ein Tippfehler in einer freigegebenen Nutzlast — ``0x0D03`` statt
+    ``0x0D01`` — faehrt sonst an ein Ventil in einem belegten Zimmer, und
+    was das Geraet dann tut, steht in keiner Doku. Der Fehler gehoert
+    hierhin und nicht an die Hardware.
+    """
+    with pytest.raises(ValueError, match="nicht dokumentiert"):
+        mode_set_bytes(modus)
+
+
+def test_das_lesekommando_ist_ein_byte() -> None:
+    """``0x18`` ohne Argument — es fragt, es setzt nicht.
+
+    Ein zweites Byte waere hier kein Schoenheitsfehler: ``0x18`` mit
+    Anhang ist fuer das Geraet ein anderer Frame als ``0x18``, und der
+    Befehl, der nichts tun soll, waere der einzige, dessen Wirkung
+    niemand kennt.
+    """
+    assert VICKI_MODE_GET_COMMAND == 0x18
+    assert bytes([VICKI_MODE_GET_COMMAND]) == b"\x18"
+
+
+def test_die_modus_antwort_gehoert_nicht_in_reply_report_types() -> None:
+    """``operational_mode_reply`` bleibt **draussen**, und zwar absichtlich.
+
+    Derselbe Mechanismus wie bei 0x28 (Test oben), aber aus dem
+    umgekehrten Grund: dort ist der eingebettete Keepalive ein echter
+    Messwert, hier ist ``raw_payload`` der **einzige** Weg, auf dem die
+    Antwort in unsere Datenbank kommt. Es gibt keine Spalte fuer den
+    Betriebsmodus; stuende der Typ in der Menge, uebersprioenge der
+    Subscriber den Insert, und der Betreiber koennte den Modus nur noch
+    im ChirpStack-Events-Tab lesen.
+
+    Wer hier eine Spalte nachruestet, nimmt den Typ in die Menge auf und
+    streicht diesen Test — in **derselben** Aenderung.
+    """
+    assert "operational_mode_reply" not in REPLY_REPORT_TYPES

@@ -22,14 +22,17 @@ import pytest
 
 from heizung.config import get_settings
 from heizung.services.downlink_adapter import (
+    VICKI_MODUS_ZIELWERT,
     DownlinkError,
     _encode_ow_set_payload,
     build_downlink_message,
     build_downlink_topic,
     get_open_window_detection,
+    get_operational_mode,
     query_firmware_version,
     send_setpoint,
     set_open_window_detection,
+    set_operational_mode,
 )
 
 # ---------------------------------------------------------------------------
@@ -301,5 +304,65 @@ async def test_set_open_window_detection_validation_blocks_mqtt(
 
     with pytest.raises(DownlinkError, match="duration_min"):
         await set_open_window_detection("AA", enabled=True, duration_min=7, delta_c=Decimal("1.5"))
+
+    fake_called.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Betriebsmodus 0x18 / 0x0D (11.12.2026)
+# ---------------------------------------------------------------------------
+
+
+async def test_get_operational_mode_publishes_0x18(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ein Byte, unbestaetigt — der Befehl liest.
+
+    ``confirmed=False`` ist hier die Aussage und nicht die Vorgabe: die
+    Antwort kommt als Uplink, nicht als Bestaetigung des Stacks (derselbe
+    Grund wie bei ``0x04``). Eine Bestaetigung zu verlangen kostet dem
+    Geraet eine zusaetzliche Funkstrecke fuer eine Zusage, die die Frage
+    nicht beantwortet.
+    """
+    captured = _capture_publish(monkeypatch)
+    topic = await get_operational_mode("AABBCCDD11223344")
+
+    assert _decoded_bytes(captured) == [0x18]
+    assert captured["topic"] == topic
+    assert captured["topic"].endswith("/aabbccdd11223344/command/down")
+    assert json.loads(captured["payload"])["confirmed"] is False
+
+
+async def test_set_operational_mode_publishes_0x0d01_bestaetigt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``0x0D01`` **mit** Bestaetigung — der Befehl aendert das Heizen.
+
+    Ein verlorener Frame wuerde einen Moduswechsel vortaeuschen, der nicht
+    sitzt, und das Geraet regelte weiter nicht (Paragraph 0 S4). Die
+    Bestaetigung sagt, dass der Frame ankam; ob der Modus sitzt, sagt erst
+    ein erneutes ``0x18``.
+    """
+    captured = _capture_publish(monkeypatch)
+    await set_operational_mode("AABBCCDD11223344", VICKI_MODUS_ZIELWERT)
+
+    assert _decoded_bytes(captured) == [0x0D, 0x01]
+    assert json.loads(captured["payload"])["confirmed"] is True
+
+
+async def test_ein_unzulaessiger_modus_erreicht_mqtt_nicht(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Die Pruefung liegt **vor** dem Verbindungsaufbau.
+
+    Gleiche Form wie bei der Fenstererkennung: scheitert die Nutzlast,
+    wird gar nicht verbunden. Sonst haengt an einem Tippfehler eine
+    offene MQTT-Sitzung und ein halb abgesetzter Befehl.
+    """
+    fake_called = AsyncMock()
+    monkeypatch.setattr("heizung.services.downlink_adapter.aiomqtt.Client", fake_called)
+
+    with pytest.raises(ValueError, match="nicht dokumentiert"):
+        await set_operational_mode("AABBCCDD11223344", 0x03)
 
     fake_called.assert_not_called()
