@@ -4261,6 +4261,93 @@ geprüfte Umgebung diesen Prozess nie, und er proxyt weiter nach **seiner**
 `ERR_CONNECTION_REFUSED` auf 231 Tests meldete (§5.55-Familie: ein Lauf,
 der nichts geprüft hat).
 
+### 5.96 Sechs Lesestellen mit sechs eigenen Annahmen, und eine Attrappe, die nie gegen das Original gehalten wurde (11.12.2026)
+
+Vom 28.11. bis zum 10.12.2026 hat die Engine hausweit keinen Sollwert
+mehr gesendet. Zwölf Tage, 69 Geräte, 39 Zimmer. Die Ursache war eine
+Zeile: `entprellen` las seinen Merker mit `roh.get("seit")` — einem
+`str`-Schlüssel in einem Wortschatz aus `bytes`, weil
+`redis_client.get_redis_client` den Client **ohne** `decode_responses`
+baute. Das Ergebnis war immer `None`, also „kein Merker", also
+„sammeln". Jeden Tick, jedes Gerät, für immer.
+
+**Die Lesson ist nicht „achte auf bytes".** Sie hat zwei Hälften, und
+beide sind strukturell.
+
+**Erste Hälfte: der Fehler war nicht die Zeile, sondern dass es sechs
+Zeilen gab.** Sechs Stellen lasen aus Redis, und jede traf die Frage
+„was kommt hier eigentlich zurück" **neu**. Fünf trafen sie richtig,
+jede mit eigenem Normalisierer: `engine_abgleich._zu_int` und
+`entprellen._zu_int` — zweimal derselbe Umwandler in zwei Fassungen —,
+`resync_flag._als_grund` mit einem `isinstance(bytes)`-Zweig,
+`health_tasks` mit `cast(bytes | None, ...)` und `.decode()`. Jeder
+davon war korrekt und jeder war eine **private** Annahme.
+
+Die erste Reparatur (PR #469) hat die eine Zeile gerichtet und im
+Docstring begründet, warum sie **nicht** zentral eingreift: §0 S6, ein
+Vertrag am Client stellt sechs Module gleichzeitig um. Das war falsch,
+und der Betreiber hat es verworfen. **Sechs Module mit sechs Annahmen
+sind der Fehler, nicht seine Vermeidung** — die siebte Lesestelle, die
+jemand schreibt, trifft die Frage wieder neu und kann sie wieder falsch
+treffen. S6 verlangt Beweislast für Komplexität; sechs Normalisierer
+**sind** die komplexere Variante.
+
+Der Vertrag steht seither an einer Stelle
+(`redis_client.DECODE_RESPONSES`), mit zwei gemeinsamen Umwandlern und
+einem Test, der ihn festhält. Die Mutationsprobe, die das belegt:
+`entprellen.py` von `origin/develop` — also **unverbessert** — läuft
+unter dem Vertrag grün. Der zentrale Eingriff hätte den Vorfall ohne
+den Fix an der Lesestelle verhindert.
+
+**Zweite Hälfte, die teurere: der Doppelgaenger war nie gegen das
+Original gehalten.** `_FakeRedis.hgetall` in `test_sprint25_entprellen.py`
+gab `dict[str, str]` zurück. Der echte Client gab `dict[bytes, bytes]`.
+Die Attrappe war nicht nachlässig geschrieben — sie war **plausibel**,
+und niemand hat sie je gefragt, ob sie stimmt. Zwölf Tage hat sie
+gemeldet, dass alles in Ordnung ist (§5.55 in Reinform: ein grüner Lauf,
+der eine Lage geprüft hat, die es nicht gibt).
+
+**Regel:** Eine selbstgebaute Attrappe für eine externe Schnittstelle
+braucht einen Test, der **denselben Fragebogen** an sie und an das
+Original stellt und die Antworten vergleicht — Typ **und** Wert. Nicht
+Zusicherung gegen Zusicherung: nur der Vergleich mit dem Original kann
+eine Attrappe überführen. Wo es ein gepflegtes Paket gibt (`fakeredis`,
+`moto`, `responses`), ist der Eigenbau ohnehin die schlechtere Wahl —
+er ist eine zweite Implementierung der Fremdsoftware, und niemand
+pflegt sie.
+
+**Und der Schalter gehört nicht zweimal.** Der Doppelgaenger liest
+`decode_responses` jetzt aus `redis_client` und bietet keinen eigenen
+Parameter an; ein mitgegebener wird verworfen. Der Schutz ist nicht
+Sorgfalt, sondern die **fehlende zweite Stelle** — wer ihn freundlicher
+stellen will, dreht den Vertrag und damit die Produktion mit.
+
+**Die Diagnose-Spur, falls es wieder passiert.** Der Produktionstrace
+trug die Antwort im Text: `entprellen.pruefe` hat zwei Zweige, die
+„gesammelt" sagen, und sie sind unterscheidbar — mit `alter=` wurde ein
+Merker gefunden, ohne `alter=` nicht. Auf Produktion stand in **jeder**
+Zeile die Form ohne. Dass zwei Zweige mit gleichem Ausgang verschiedene
+Begründungen schreiben, hat die Ursache in Minuten statt Stunden
+geliefert; das ist §0 S3 (Auditierbarkeit) in seiner nützlichsten Form.
+
+**Was an dieser Sorte Fehler nicht normal ist: die Dauer.** Ein Melder,
+der die **Wirkung** überwacht — „die Engine hat seit zwei Stunden
+hausweit keinen Befehl gesendet" — hätte am 28.11. um 09:00 gemeldet,
+unabhängig davon, welcher Mechanismus kippt. Er ist mit #469 gebaut
+(`services/engine_waechter.py`). §5.76 sagt genau das, und es hat zwölf
+Tage gekostet, es hier zu lernen.
+
+**Querverweise:** §5.55 (ein grüner Lauf, der nichts geprüft hat — die
+Familie), §5.53 (eine Wahrheit; zwei `_zu_int` waren zwei), §5.77 (der
+Docstring, der die zentrale Lösung ausredete und nach der Umstellung
+als Befund gelesen worden wäre), §5.76 (Wirkung statt Mechanik — warum
+es zwölf Tage dauerte), §5.80 (der redis-py-Stub, der die Täuschung
+überhaupt nötig erscheinen ließ), §5.75 (ein Doppelgaenger, der das
+Produktionsverhalten abbilden muss — dort ChirpStack), §0 S6
+(Beweislast: sechs Normalisierer sind die komplexere Variante),
+`docs/status/2026-12-10-s1-entprellen-sperre.md` (Befund, Lesestellen
+und Mutationsproben).
+
 ---
 
 ## 7. Aktuelle Backlog-Punkte

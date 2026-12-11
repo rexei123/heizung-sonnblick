@@ -197,3 +197,116 @@ dagegen **doch** zu bekommen: nicht als Spalte, aber in `raw_payload`
 * **Temperaturen folgen langsamer als Befehle.** Ein Zimmer, das zwölf
   Tage überheizt war, braucht Stunden; der Befund in Block 3 ist der
   Sollwert-Abstand, nicht die Temperatur.
+
+## Nachtrag 11.12.2026 — der Vertrag, nicht die eine Zeile
+
+Auf Anordnung des Betreibers (Zusatzauftrag zu #469) wurden **alle**
+Redis-Lesestellen im Backend durchgegangen und die Ursache **zentral**
+behoben, statt an der einen Fundstelle.
+
+### Alle Lesestellen, Stand 11.12.2026
+
+Gesucht wurde nicht nach Methodennamen, sondern am Client: es gibt
+genau eine Fabrik (`redis_client.get_redis_client`), und jede Lesestelle
+muss durch sie. 23 Aufrufe in 10 Modulen.
+
+| Datei:Zeile | Befehl | Rückgabe wird … | betroffen |
+|---|---|---|---|
+| `services/entprellen.py:137` | `hgetall` | als Wortschatz nach `seit`/`wert` befragt | **ja — der Vorfall** |
+| `tasks/health_tasks.py:90` | `get` | `cast(bytes \| None)` + `.decode("utf-8")` | **ja — wäre am Vertrag gebrochen** |
+| `services/engine_abgleich.py:147` | `get` | durch `_zu_int` (deutete `bytes` **und** `str`) | nein, aber eigener Normalisierer |
+| `services/resync_flag.py:153` | `getdel` | durch `_als_grund` (`isinstance(bytes)`-Zweig) | nein, aber eigener Normalisierer |
+| `services/engine_abgleich.py:201` | `incr` | durch `_zu_int` | nein (`int`) |
+| `services/deploy_lock.py:126` | `ttl` | `isinstance(ttl, int) and ttl >= 0` | nein (`int`) |
+| `services/provision_lauf.py:91` | `exists` | `== 1` | nein (`int`) |
+| `services/alert_throttle.py:127` | `set(nx=True)` | als Wahrheitswert | nein (`True`/`None`) |
+| `services/engine_lock.py:50` | `set(nx=True)` | als Wahrheitswert | nein |
+| `services/engine_abgleich.py:175` | `set(nx=True)` | `bool(...)` | nein |
+| `services/provision_lauf.py:72` | `set(nx=True)` | als Wahrheitswert | nein |
+| `services/relais_abfrage.py:80` | `set(nx=True)` | als Wahrheitswert | nein |
+| `services/deploy_lock.py:79,96` · `resync_flag.py:124` | `set` | verworfen | nein |
+| `services/mqtt_subscriber.py:439-443` | `pipeline`+`incr`+`expire` | `execute()` verworfen | nein |
+| `alert_throttle.py:146` · `deploy_lock.py:112` · `engine_abgleich.py:229` · `entprellen.py:187` · `provision_lauf.py:108` | `delete` | verworfen | nein |
+| `engine_abgleich.py:202` · `entprellen.py:203` | `expire` | verworfen | nein |
+
+**`mget`, `smembers`, `lrange`, `scan`, `keys`, `hget`, `hkeys`,
+`hvals`, `sismember`, `zrange`, `lpop`, `rpop`, `spop`, `getset` und
+`pubsub` kommen im Backend nicht vor** — geprüft über `src/` am
+11.12.2026, keine Fundstelle. Das ist Teil des Befunds und nicht
+ausgelassen: der Vertrag muss nur für die Befehle gelten, die es gibt,
+und für künftige steht die Regel im Modulkopf.
+
+### Behoben, und zwar an einer Stelle
+
+`services/redis_client.py` trägt jetzt den Vertrag:
+`DECODE_RESPONSES = True`, an `redis.from_url` durchgereicht — Antworten
+sind `str`, nie `bytes`. Dazu zwei gemeinsame Umwandler:
+
+* `zu_int(wert, standard=0)` ersetzt `engine_abgleich._zu_int` **und**
+  `entprellen._zu_int`. Zweimal derselbe Umwandler mit zwei eigenen
+  Fassungen war selbst ein Teil des Problems (§5.53).
+* `zu_wortschatz(wert)` für `hgetall`. **Das ist kein zweiter Vertrag**,
+  sondern der Stub-Ärger aus §5.80: redis-py sagt
+  `Awaitable[dict] | dict`, mypy kann daran kein `.get` lesen. Der
+  Unterschied zur alten Zusicherung ist eine Zeile Arbeit — die
+  Funktion **sieht hin** (`isinstance`) statt zu behaupten.
+
+Entfernt: `entprellen._lies`, `entprellen._zu_int`,
+`engine_abgleich._zu_int`, der `isinstance(bytes)`-Zweig in
+`resync_flag._als_grund` und beide Täuschungen — `cast("dict[str, str]",
+client.hgetall(...))` war schon in #469 weg, `cast(bytes | None,
+client.get(...))` in `health_tasks` ist es jetzt. Die zweite war der
+gefährlichere Fall: sie war **richtig**, solange der Client nicht
+entschlüsselte, und wäre mit dem Vertrag ein `AttributeError` geworden,
+weil `str` kein `decode` hat.
+
+### Was damit anders ist als in #469
+
+Der Fix in #469 hat die Lesestelle reparariert und im Docstring
+begründet, warum er **nicht** zentral eingreift — §0 S6, weil ein
+Vertrag am Client sechs Module gleichzeitig umstellt. Diese Begründung
+ist vom Betreiber verworfen worden, und das war richtig: sechs Module
+mit sechs eigenen Annahmen **sind** der Fehler, nicht seine
+Vermeidung. Der Docstring, der das Gegenteil behauptete, ist mit
+derselben Änderung weg — ein überholter Vermerk wird als Befund
+gelesen (§5.77).
+
+### Die Attrappe antwortet jetzt wie die Produktion
+
+`tests/redis_doppelgaenger.py` ist der gemeinsame Doppelgaenger auf
+Basis von `fakeredis` (neu in den Dev-Abhängigkeiten). Er nimmt
+`decode_responses` aus `redis_client.DECODE_RESPONSES` und bietet
+**keinen** eigenen Schalter: wer ihn freundlicher stellen will, dreht
+den Vertrag und damit die Produktion mit. Ein `decode_responses`-Argument
+wird verworfen, und ein Test hält das fest.
+
+Umgestellt sind die drei Dateien, die das Entprellen prüfen — also die,
+an denen der Fehler vorbeigelaufen ist: `test_sprint25_entprellen.py`,
+`test_s1_entprellen_sperrt_dauerhaft.py`,
+`test_s1_entprellen_dispatch.py`. Ihre Eigenbauten sind gelöscht.
+
+`tests/test_redis_vertrag.py` ist die neue Stelle, an der der Vertrag
+hängt. Der wichtigste Test dort ist nicht die Zusicherung über den
+Client, sondern der **Vergleich**: derselbe Fragebogen
+(`get`, `getdel`, `hgetall`, `incr`, `ttl`, `exists`, dazu die Fälle
+„Schlüssel fehlt" und „zweimal `getdel`") geht an den Doppelgaenger und
+an ein **echtes** Redis, und die Antworten müssen gleich sein — Typ
+**und** Wert. Genau diese Prüfung hat dem Eigenbau gefehlt: niemand hat
+ihn je gegen das Original gehalten. In CI läuft der Dienst
+`redis:7-alpine` ohnehin; lokal überspringt der Test, wenn kein Server
+erreichbar ist. **Lokal geprüft** am 11.12.2026 gegen `redis:7-alpine`
+auf Port 6380 — gleiche Antworten, einschließlich des
+`str`-Schlüssels in `hgetall`.
+
+### Mutationsproben
+
+| Probe | Erwartung | Ergebnis |
+|---|---|---|
+| `DECODE_RESPONSES = False` | der Vertragstest muss fallen | **6 Tests rot** in 3 Dateien, darunter `test_der_echte_client_entschluesselt` und der Vergleich mit dem echten Redis |
+| `DECODE_RESPONSES = False` **plus** `entprellen.py` von `origin/develop` | der Vorfall muss wieder da sein | **7 Tests rot**, genau die Reproduktion |
+| `entprellen.py` von `origin/develop`, Vertrag **an** | der Vertrag allein muss reichen | **8 Tests grün** — der unverbesserte Code funktioniert, weil der Client entschlüsselt |
+
+Die dritte ist die Antwort auf die Frage, ob der zentrale Eingriff der
+richtige war: **ja.** Er hätte den Vorfall ohne den Fix an der
+Lesestelle verhindert.
+

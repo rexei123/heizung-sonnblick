@@ -1633,6 +1633,37 @@ Hierarchie analog `rule_config`). Plus Saison-UI auf
   wachsen (heute nur Playwright + tsc)
 - B-14c-FU-3 🟢 User.display_name-Feld backend-seitig (Migration + Schema +
   Benutzer-UI), Dashboard-Greeting nutzt Klarname statt E-Mail
+- B-25-S1-1 **Warteschlange je Gerät leeren, bevor ein Sollwert eingereiht
+  wird** (ChirpStack `FlushDeviceQueue`), damit höchstens **ein** offener
+  Sollwert-Befehl je Gerät in der Queue steht. Aufgenommen am 11.12.2026
+  auf Anordnung des Betreibers, **nicht gebaut**.
+
+  *Der Befund dahinter.* Der Sollwert-Pfad geht über MQTT
+  (`services/downlink_adapter.send_setpoint`, §5.28), und ChirpStack
+  **reiht ein**, es ersetzt nicht. Im Repo gibt es keinen Aufruf, der eine
+  Queue leert — `grep` über `FlushDeviceQueue|flush_queue|DeleteDeviceQueue`
+  am 10.12.2026: keine Fundstelle außerhalb von `.venv`. Mehrere Befehle an
+  dasselbe Gerät stapeln sich also, und das Gerät holt sie bei seinen
+  eigenen Uplinks einen nach dem anderen ab (Class A). Der schlechteste
+  beobachtbare Fall sind rund vier Einträge je Gerät über 90 Minuten.
+
+  *Warum das trotzdem kein Hotfix ist.* Begrenzt wird es heute durch drei
+  Bremsen: die Hysterese vergleicht gegen den letzten **gesendeten** Wert,
+  der Abgleich ist auf eine Nachsendung je 30 Minuten gedrosselt und bei
+  drei Versuchen gedeckelt, und seit dem 11.12.2026 fasst das Entprellen
+  mehrere Wünsche innerhalb von 60 Sekunden zu einem Befehl zusammen. Das
+  ist eine Obergrenze, keine Zusicherung — §0 S4 verlangt „keine
+  widersprüchlichen Setpoints in der Queue", und die Zusicherung gibt
+  erst das Leeren.
+
+  *Was der Sprint zu klären hat, bevor er baut.* Das Leeren braucht die
+  **gRPC**-API, und §5.28 hält ausdrücklich fest, dass Geräte-Downlinks
+  über MQTT laufen und der gRPC-Pfad dafür zu bleibt. Ein Flush wäre also
+  der erste gRPC-Aufruf im Geräte-Pfad; das ist eine
+  Architektur-Entscheidung (eigene ADR), kein Einzeiler. Dazu: ein Flush
+  zwischen zwei Ticks kann einen Befehl löschen, den das Gerät gerade
+  abholt — der Lauf muss also wissen, was er wegwirft, sonst ersetzt er
+  eine Obergrenze durch ein Rennen (§0 S2).
 
 ## Was nach Go-Live kommt (außerhalb dieses Plans)
 
