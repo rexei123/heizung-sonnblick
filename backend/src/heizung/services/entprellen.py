@@ -140,7 +140,7 @@ def pruefe(dev_eui: str, setpoint_c: int, *, fenster_s: int) -> Urteil:
         # bis dahin ein ``cast("dict[str, str]", ...)``: eine Zusicherung an
         # mypy, die zur Laufzeit nicht galt. Der ``cast`` ist weg, weil er
         # genau die Frage beantwortet hat, die offen war.
-        roh = _lies(client.hgetall(_key(dev_eui)))
+        roh = redis_client.zu_wortschatz(client.hgetall(_key(dev_eui)))
     except redis.RedisError:
         logger.warning(
             "entprellen.pruefe: Redis nicht erreichbar fuer %s — es wird "
@@ -206,61 +206,29 @@ def _merke(dev_eui: str, *, setpoint_c: int, seit: int) -> None:
         logger.warning("entprellen._merke: Redis nicht erreichbar fuer %s", dev_eui, exc_info=True)
 
 
-def _lies(roh: object) -> dict[str, str]:
-    """Macht aus der Antwort von ``HGETALL`` einen lesbaren Wortschatz.
-
-    **Der Vorfall vom 10.12.2026, und er hat die Anlage zwoelf Tage lang
-    stillgelegt.** ``redis_client.get_redis_client`` baut den Client ohne
-    ``decode_responses``; ``hgetall`` liefert damit ``dict[bytes, bytes]``.
-    Die erste Fassung dieses Moduls hat den Merker mit ``roh.get("seit")``
-    gesucht — einen ``str``-Schluessel in einem Wortschatz aus ``bytes``.
-    Das Ergebnis war **immer** ``None``, also „es gibt keinen Merker",
-    also „sammeln". Bei **jedem** Tick, fuer **jedes** Geraet.
-
-    Das Fenster hat sich nie geoeffnet. Zwischen dem 28.11. und dem
-    10.12.2026 hat die Engine im ganzen Haus keinen Sollwert mehr
-    gesendet; 69 Geraete in 39 Zimmern standen zuletzt mehr als ein Grad
-    neben ihrem Soll.
-
-    **Warum es niemand gesehen hat.** Der Doppelgaenger in
-    ``test_sprint25_entprellen.py`` antwortete in ``str``. Der Test prueft
-    seither eine Lage, die es im Betrieb nicht gibt (Paragraph 5.55). Die
-    Reproduktion mit einem Doppelgaenger, der in ``bytes`` antwortet,
-    steht in ``test_s1_entprellen_sperrt_dauerhaft.py``.
-
-    **Warum hier und nicht im Client.** ``decode_responses=True`` an
-    ``redis_client`` zu haengen waere eine Zeile und wuerde die Rueckgabe
-    von ``engine_lock``, ``alert_throttle``, ``resync_flag``,
-    ``engine_abgleich`` und dem Zaehler im Subscriber **gleichzeitig**
-    umstellen. Die lesen heute alle ``bytes`` und kommen damit zurecht;
-    eine Umstellung waere ein Eingriff in fuenf Pfade, um einen zu
-    reparieren (Paragraph 0 S6). Sie bleibt als Aufraeumarbeit richtig —
-    aber nicht in dem PR, der die Anlage wieder zum Senden bringt.
-    """
-    if not isinstance(roh, dict):
-        # Ein Stub oder ein Doppelgaenger, der etwas anderes liefert. Wie
-        # „kein Merker" behandeln statt den Tick abzubrechen.
-        return {}
-    ergebnis: dict[str, str] = {}
-    for schluessel, wert in roh.items():
-        name = (
-            schluessel.decode("utf-8", errors="replace")
-            if isinstance(schluessel, bytes)
-            else str(schluessel)
-        )
-        inhalt = wert.decode("utf-8", errors="replace") if isinstance(wert, bytes) else str(wert)
-        ergebnis[name] = inhalt
-    return ergebnis
-
-
 def _zu_int(wert: object) -> int | None:
-    """Robust gegen ``bytes`` und Unsinn im Schluessel.
+    """``None`` bei fehlendem **und** bei unlesbarem Merker.
 
-    Ein Merker mit kaputtem Inhalt soll nicht den Tick abbrechen, sondern
-    wie „kein Merker" gelesen werden. Der naechste Aufruf legt ihn neu.
+    ``redis_client.zu_int`` ist der gemeinsame Umwandler, gibt bei
+    Unsinn aber einen **Standardwert** zurueck. Hier muss „unlesbar" von
+    einer gelesenen Zahl unterscheidbar bleiben: ein Merker mit kaputtem
+    Inhalt soll wie „kein Merker" wirken, damit der naechste Aufruf ihn
+    neu anlegt, und nicht wie ein Anfangszeitpunkt irgendwo im Jahr 1970.
+
+    Eine Marke als Standardwert waere die naheliegende Loesung und eine
+    zweite Wahrheit: sie muesste ein Wert sein, der als Zeitstempel nicht
+    vorkommt, und diese Annahme stuende dann unausgesprochen hier.
+    Stattdessen wird **zweimal gefragt** -- der Umwandler deutet, und
+    zwei verschiedene Standardwerte sagen, ob er etwas gedeutet hat.
     """
     if wert is None:
         return None
+    erste = redis_client.zu_int(wert, standard=0)
+    zweite = redis_client.zu_int(wert, standard=1)
+    if erste != zweite:
+        logger.warning("entprellen: unlesbarer Merker-Inhalt %r", wert)
+        return None
+    return erste
     if isinstance(wert, bytes):
         wert = wert.decode("utf-8", errors="replace")
     try:

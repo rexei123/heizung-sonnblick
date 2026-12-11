@@ -45,6 +45,15 @@ dev = [
     # bricht, sobald ein anderes Paket sie fallen laesst — und zwar mit einem
     # ImportError, der nach einem Testfehler aussieht (CLAUDE.md §5.80).
     "pyyaml>=6.0",
+    # Redis-Doppelgaenger fuer die Tests (seit 11.12.2026, siehe
+    # ``tests/redis_doppelgaenger.py``). **Warum ein Paket und nicht
+    # weiter Eigenbau:** der Eigenbau hat den Vorfall vom 10.12.2026
+    # zwoelf Tage verborgen. Er gab ``hgetall`` als ``dict[str, str]``
+    # zurueck, der echte Client ``dict[bytes, bytes]`` — die Suite war
+    # gruen, die Anlage stand (CLAUDE.md Paragraph 5.55). fakeredis
+    # nimmt ``decode_responses`` wie redis-py selbst; der Doppelgaenger
+    # kann damit nicht freundlicher antworten als die Produktion.
+    "fakeredis>=2.26",
     # Obergrenze seit 07.10.2026 (§5.80): ruff faellt ein Urteil, also
     # darf der Zeitpunkt des Versionssprungs nicht von aussen kommen.
     # Der Wert muss mit ``rev`` in ``.pre-commit-config.yaml``
