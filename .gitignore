@@ -73,6 +73,28 @@ sprint0*.ps1
 # Doku-Ausnahme: das Strategie-Dokument soll im Repo bleiben
 !docs/Design-Strategie-2.0.1.docx
 
+# Befund-Auszuege aus psql/SSH im Wurzelverzeichnis (ab 11.12.2026)
+#
+# Anlass: ``befund-2026-12-10.txt`` ist am 10.12.2026 von einem ``git add``
+# in Zweig und PR-Historie gelangt — 143 KB psql-Ausgabe mit Zimmernummern,
+# Sollwerten, DevEUIs und An-/Abreisezeiten. Keine Zugangsdaten, aber das
+# Repo ist oeffentlich, und aus der Historie eines gemergten PR bekommt man
+# so etwas nur mit einem Force-Push wieder heraus — der hier verboten ist.
+#
+# Die Muster greifen bewusst **nur im Wurzelverzeichnis** (fuehrendes ``/``):
+# dort landen Ad-hoc-Umleitungen. ``docs/sql/`` und ``docs/status/`` sollen
+# weiter versioniert werden, auch wenn eine Datei dort ein Datum im Namen
+# hat.
+/befund*.txt
+/befund*.csv
+/abweichung*.txt
+/abweichung*.csv
+/ventil*.txt
+/*-2026-*.txt
+/*-2027-*.txt
+/psql-*.txt
+/ssh-*.txt
+
 # Claude Code lokale Settings (nicht committen)
 .claude/
 
