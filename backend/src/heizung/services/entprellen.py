@@ -69,7 +69,6 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import cast
 
 import redis
 
@@ -136,11 +135,12 @@ def pruefe(dev_eui: str, setpoint_c: int, *, fenster_s: int) -> Urteil:
     jetzt = int(time.time())
     try:
         client = redis_client.get_redis_client()
-        # ``cast``: die Stubs von redis-py geben fuer den
-        # synchronen Client ``Awaitable | dict`` zurueck. Der
-        # Client hier ist synchron (``redis.Redis``), wie in
-        # ``engine_abgleich``.
-        roh = cast("dict[str, str]", client.hgetall(_key(dev_eui)))
+        # **Der Rueckgabewert ist ``dict[bytes, bytes]``**, und das ist der
+        # Kern des Vorfalls vom 10.12.2026 (siehe ``_lies``). Hier stand
+        # bis dahin ein ``cast("dict[str, str]", ...)``: eine Zusicherung an
+        # mypy, die zur Laufzeit nicht galt. Der ``cast`` ist weg, weil er
+        # genau die Frage beantwortet hat, die offen war.
+        roh = redis_client.zu_wortschatz(client.hgetall(_key(dev_eui)))
     except redis.RedisError:
         logger.warning(
             "entprellen.pruefe: Redis nicht erreichbar fuer %s — es wird "
@@ -151,7 +151,7 @@ def pruefe(dev_eui: str, setpoint_c: int, *, fenster_s: int) -> Urteil:
         )
         return Urteil(senden=True, grund="entprellen_ohne_redis")
 
-    seit = _zu_int(roh.get("seit") if roh else None)
+    seit = _zu_int(roh.get("seit"))
     if seit is None:
         _merke(dev_eui, setpoint_c=setpoint_c, seit=jetzt)
         return Urteil(senden=False, grund=f"entprellt_gesammelt fenster={fenster_s}s", alter_s=0)
@@ -207,13 +207,28 @@ def _merke(dev_eui: str, *, setpoint_c: int, seit: int) -> None:
 
 
 def _zu_int(wert: object) -> int | None:
-    """Robust gegen ``bytes`` und Unsinn im Schluessel.
+    """``None`` bei fehlendem **und** bei unlesbarem Merker.
 
-    Ein Merker mit kaputtem Inhalt soll nicht den Tick abbrechen, sondern
-    wie „kein Merker" gelesen werden. Der naechste Aufruf legt ihn neu.
+    ``redis_client.zu_int`` ist der gemeinsame Umwandler, gibt bei
+    Unsinn aber einen **Standardwert** zurueck. Hier muss „unlesbar" von
+    einer gelesenen Zahl unterscheidbar bleiben: ein Merker mit kaputtem
+    Inhalt soll wie „kein Merker" wirken, damit der naechste Aufruf ihn
+    neu anlegt, und nicht wie ein Anfangszeitpunkt irgendwo im Jahr 1970.
+
+    Eine Marke als Standardwert waere die naheliegende Loesung und eine
+    zweite Wahrheit: sie muesste ein Wert sein, der als Zeitstempel nicht
+    vorkommt, und diese Annahme stuende dann unausgesprochen hier.
+    Stattdessen wird **zweimal gefragt** -- der Umwandler deutet, und
+    zwei verschiedene Standardwerte sagen, ob er etwas gedeutet hat.
     """
     if wert is None:
         return None
+    erste = redis_client.zu_int(wert, standard=0)
+    zweite = redis_client.zu_int(wert, standard=1)
+    if erste != zweite:
+        logger.warning("entprellen: unlesbarer Merker-Inhalt %r", wert)
+        return None
+    return erste
     if isinstance(wert, bytes):
         wert = wert.decode("utf-8", errors="replace")
     try:

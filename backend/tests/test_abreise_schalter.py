@@ -247,14 +247,24 @@ async def _audits(session: AsyncSession, room_id: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_die_vorgabe_ist_aus() -> None:
-    """Ausgeliefert wird der Schalter **aus**.
+def test_die_vorgabe_ist_an() -> None:
+    """Ausgeliefert wird der Schalter **an** — seit dem 10.12.2026.
+
+    Bis dahin stand hier ``is False``, mit der Begruendung, der Schalter
+    werde erst nach einem Befund an echten Daten eingeschaltet. Der Befund
+    liegt vor (Zimmer 310: Geraet bleibt nach ordentlichem Widerruf sechs
+    Tage auf 25,0 °C, auch im freien Zimmer), und der Schalter ist an.
+
+    **Dieser Test bleibt stehen, nur gedreht.** Ihn zu loeschen waere das
+    naheliegende und das falsche: er ist die Stelle, an der ein
+    versehentliches Zuruecksetzen auffaellt. Eine Vorgabe, die niemand
+    zusichert, wandert beim naechsten Umbau still zurueck.
 
     Geprueft wird die Vorgabe im Feld und nicht ``get_settings()``: in
     der Testumgebung koennte eine Umgebungsvariable stehen, und dann
     pruefte der Test die Umgebung statt die Auslieferung.
     """
-    assert Settings.model_fields["abreise_beendet_uebersteuerung"].default is False
+    assert Settings.model_fields["abreise_beendet_uebersteuerung"].default is True
 
 
 def test_beide_haken_lesen_dieselbe_stelle() -> None:

@@ -118,7 +118,16 @@ def test_jeder_alarmweg_hat_eine_zeile() -> None:
     ``tasks/gehaeuse_tasks``                Relais wird warm
     ``tasks/platten_tasks``                 Platte laeuft voll
     ``tasks/schutz_tasks``                  Relais hat sich abgeschaltet
+    ``tasks/waechter_tasks`` (zweimal)      Engine sendet nicht **und**
+                                            Engine sendet wieder
     ======================================= ===================================
+
+    **Nachtrag 10.12.2026.** ``tasks/waechter_tasks`` bekommt **zwei**
+    Zeilen, obwohl der Satz im Modulkopf oben sagt, Alarm und Entwarnung
+    seien eine. Das gilt dort, wo sie sich einen Versandhelfer teilen
+    (``funk_tasks._mail_und_audit``); dieser Task versendet an zwei
+    Stellen, und der Test zaehlt Stellen. Wer die beiden zusammenlegt,
+    streicht hier eine Zeile.
     """
     stellen = _versandstellen()
     zeilen = _tabellenzeilen()

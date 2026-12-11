@@ -49,6 +49,12 @@ interface Kpi {
   platte_prozent: number;
   platte_frei_gb: number;
   platte_warnt: boolean;
+  // S1 vom 10.12.2026 (siehe `lib/api/types.ts`): Geraete ohne Erklaerung
+  // neben ihrem Soll. Pflichtfelder im Zod-Schema, also auch hier.
+  engine_abweichende_geraete: number;
+  engine_geraete_ohne_befehl: number;
+  engine_stille_min: number | null;
+  engine_warnt: boolean;
 }
 
 /** Der Normalfall: alles in Ordnung, nichts unbekannt. */
@@ -79,6 +85,10 @@ const GESUND: Kpi = {
   platte_prozent: 66,
   platte_frei_gb: 25.0,
   platte_warnt: false,
+  engine_abweichende_geraete: 0,
+  engine_geraete_ohne_befehl: 0,
+  engine_stille_min: 3,
+  engine_warnt: false,
 };
 
 async function mockKpi(

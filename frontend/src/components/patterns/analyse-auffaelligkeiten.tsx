@@ -217,6 +217,7 @@ export function AnalyseAuffaelligkeiten() {
         <WirdBerechnet onWiederholen={() => void refetch()} />
       ) : (
         <>
+          <SteuerungsHinweis daten={data} />
           <Kopfzeilen daten={data} />
           <Liste
             daten={data}
@@ -619,6 +620,40 @@ function Betroffene({ eintraege }: { eintraege: Betroffen[] }) {
   );
 }
 
+/**
+ * S1 vom 10.12.2026 — der Hinweis über allen Auffälligkeiten.
+ *
+ * **Warum ein Hinweis und nicht zwanzig.** Der Auftrag nennt „Hinweis im
+ * Befundtext". Derselbe Satz in jeder der zwanzig Regeln wäre zwanzig
+ * Stellen, an denen ein Datum steht — und beim nächsten Vorfall zwanzig
+ * Stellen, die nachzuziehen sind. Ein Satz über der Liste gilt für alle
+ * und steht dort, wo man zu lesen anfängt.
+ *
+ * **Er verschwindet von selbst.** `daten_vor_steuerung` rechnet das
+ * Backend aus dem Fenster dieses Standes; sobald es vollständig hinter
+ * dem Datum liegt, ist der Hinweis weg. Kein Schalter, den jemand
+ * zurückstellen muss — ein Hinweis, der stehen bleibt, nachdem er nicht
+ * mehr stimmt, ist die Stelle, die später als Befund gelesen wird (§5.77).
+ */
+function SteuerungsHinweis({ daten }: { daten: Auffaelligkeiten }) {
+  if (!daten.daten_vor_steuerung) return null;
+  return (
+    <p
+      className="border-warning/40 bg-warning-soft text-text-primary mt-4 rounded-md border p-3 text-sm"
+      data-testid="auffaelligkeiten-steuerungs-hinweis"
+    >
+      <span className="font-medium">
+        Daten vor dem {formatCalendarDate(daten.steuerung_aktiv_ab)} nur
+        eingeschränkt aussagekräftig.
+      </span>{" "}
+      Bis zu diesem Tag hat die Steuerung keine Sollwerte an die Thermostate
+      gesendet — die Zimmer heizten nach dem Wert, der zuletzt im Gerät stand.
+      Die Befunde unten sind richtig gerechnet, beschreiben aber eine Anlage,
+      die nicht gesteuert wurde.
+    </p>
+  );
+}
+
 function Wartend({ regeln }: { regeln: WartendeRegel[] }) {
   if (regeln.length === 0) return null;
   return (
@@ -631,8 +666,9 @@ function Wartend({ regeln }: { regeln: WartendeRegel[] }) {
             className="text-text-secondary text-sm"
             data-testid="auffaelligkeiten-wartend-regel"
           >
-            {r.titel} — wartet auf Wetterdaten: {r.tage_vorhanden} von{" "}
-            {r.tage_noetig} Tagen.
+            {r.titel} —{" "}
+            {r.grund ??
+              `wartet auf Wetterdaten: ${r.tage_vorhanden} von ${r.tage_noetig} Tagen.`}
           </li>
         ))}
       </ul>

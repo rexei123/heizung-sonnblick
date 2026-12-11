@@ -22,7 +22,12 @@ from heizung.db import get_session
 from heizung.models.user import User
 from heizung.schemas.dashboard import DashboardKpiRead
 from heizung.services import dashboard_aggregates as agg
-from heizung.services import funkempfang, plattenplatz, relais_zone_melder
+from heizung.services import (
+    engine_waechter,
+    funkempfang,
+    plattenplatz,
+    relais_zone_melder,
+)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -60,6 +65,13 @@ async def get_dashboard_kpi(
     # als in der Mail (Paragraph 5.53).
     platte = plattenplatz.lies_plattenstand(grenze_prozent=settings.platte_warn_prozent)
 
+    # Dieselbe Quelle wie der Alarm-Task
+    # (``tasks/waechter_tasks.pruefe_engine_stille``) und dieselben
+    # Fristen. Zwei Ableitungen derselben Aussage koennten auseinander
+    # laufen, und dann steht auf der Kachel etwas anderes als in der Mail
+    # (Paragraph 5.53).
+    engine_lage = await engine_waechter.lage(session, grenze_k=settings.engine_waechter_grenze_k)
+
     rooms_occupied, rooms_total = await agg.count_rooms_occupied(session)
     devices_online, devices_assigned = await agg.count_devices_online(session)
     valve_check, room_too_warm = await agg.count_valve_alerts(session)
@@ -87,4 +99,10 @@ async def get_dashboard_kpi(
         platte_prozent=platte.prozent,
         platte_frei_gb=platte.frei_gb,
         platte_warnt=platte.warnt,
+        engine_abweichende_geraete=len(engine_lage.abweichend),
+        engine_geraete_ohne_befehl=len(
+            engine_lage.geraete_alarm(grenze_min=settings.engine_waechter_geraet_min)
+        ),
+        engine_stille_min=engine_lage.hausweit_stille_min,
+        engine_warnt=engine_lage.hausweiter_alarm(grenze_min=settings.engine_waechter_hausweit_min),
     )

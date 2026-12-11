@@ -3387,6 +3387,8 @@ das Passwort des Mailkontos abgelaufen oder das Konto gesperrt.
 | **Belegungsliste überfällig** | Eine Liste ist gekommen, die **nächste** fehlt zu lange. Eigener Text neben „Keine Belegungsliste": dort kam gar keine, hier fehlt die Folgeliste — und zu tun ist jeweils etwas anderes. | am nächsten Tag |
 | **Stand festgesetzt** | Der Server läuft seit `REMINDER_AFTER_DAYS` (**7 Tagen**) auf einem festgenagelten Abbild (`PIN_SHA`, §10u) statt auf dem gleitenden Stand. Kein Fehler, sondern eine Erinnerung: ein vergessener Pin bekommt keine Fehlerbehebung mehr. | nach 7 Tagen |
 | **Platte läuft voll** | Die Festplatte des Servers ist voller als `PLATTE_WARN_PROZENT` (Vorgabe **85 %**). Dazu eine **Entwarnung**, wenn sie wieder darunter liegt. Geprüft stündlich. **Betrifft keine Zone und kein Gerät** — läuft die Platte voll, hört die Datenbank auf zu schreiben, und dann endet die Steuerung ohne eine einzige rote Kachel. | nach `PLATTE_WIEDERHOLUNG_H` (Vorgabe **24 h**) |
+| **Engine sendet nicht** | Seit `ENGINE_WAECHTER_HAUSWEIT_MIN` (Vorgabe **120 min**) ist kein Engine-Befehl hinausgegangen, obwohl mindestens ein steuerbares Gerät mehr als `ENGINE_WAECHTER_GRENZE_K` (Vorgabe **1,0 K**) neben dem Engine-Soll steht. Geräte mit laufender Übersteuerung, Kindersicherung oder gesperrter Gast-Übersteuerung zählen nicht mit — dort ist „kein Befehl“ richtig. Geprüft alle 10 min. **Anlass:** vom 28.11. bis 10.12.2026 hat die Engine hausweit nichts gesendet, 69 Geräte in 39 Zimmern standen am Ende neben ihrem Soll, und kein Melder hat angeschlagen. | nach `ENGINE_WAECHTER_MAIL_SPERRE_STUNDEN` (Vorgabe **6 h**) |
+| **Engine sendet wieder** | Die Entwarnung zur Zeile darüber: es steht kein Gerät mehr ohne Erklärung neben seinem Soll. Eigene Zeile und nicht ein Nebensatz, weil sie **ohne** Sperre hinausgeht — sie kommt je Episode genau einmal, weil sie den Zustand umschaltet (Merker `ENGINE_STILLE` / `ENGINE_STILLE_ENDE` in `business_audit`). | **gar nicht** — einmal je Episode |
 
 Alle gehen an dieselbe Adresse. Ab **zehn** stummen Geräten wechselt die
 Mail in eine Kurzform: Anzahl und Zimmerliste statt Einzelheiten, und als
@@ -14742,11 +14744,25 @@ abgeleitet), §5.74 (Kalendertag-Strings nie durch `new Date()`),
 `docs/specs/2026-12-05-analyse-tipps.md` (die Spezifikation),
 `docs/status/2026-12-05-analyse-wetter.md`.
 
-## 10bp. Die Abreise beendet die Übersteuerung (Schalter, Vorgabe aus)
+## 10bp. Die Abreise beendet die Übersteuerung (Schalter, Vorgabe an)
 
-**Stand 09.12.2026: gebaut, nicht eingeschaltet.** Der Schalter liegt im
-Repo, auf dem Server steht er auf `false`. Dieser Abschnitt ist die
-Anleitung für den Termin, an dem das gemeinsam gemacht wird.
+**Stand 10.12.2026: Vorgabe im Code auf `true`.** Bis zum 10.12. stand
+sie auf `false` und dieser Abschnitt war die Anleitung zum Einschalten.
+Der Befund liegt vor (unten), der Schalter ist an, und **auf dem Server
+ist nichts zu tun** — die Vorgabe wirkt mit dem Ausrollen.
+
+**Warum zusammen mit dem S1-Fix und nicht vorher.** Solange die Engine
+keine Sollwerte sendet, ändert dieser Schalter nichts: er beendet die
+Übersteuerung, und danach müsste ein Befehl hinausgehen. Eingeschaltet
+und die Engine stumm wäre eine Änderung ohne Wirkung — und bei der
+nächsten Durchsicht ein Schalter, von dem jemand annimmt, er sei
+geprüft (§5.77).
+
+**Was in der `.env` steht, gilt weiter und schlägt die Vorgabe.** Steht
+auf dem Server `ABREISE_BEENDET_UEBERSTEUERUNG=false`, ist der Schalter
+dort **aus**, auch nach diesem Ausrollen. Der erste Griff ist deshalb
+`grep ABREISE /opt/heizung-sonnblick/infra/deploy/.env` — kommt nichts
+zurück, gilt die Vorgabe `true`.
 
 ### Was er ändert
 
@@ -14765,11 +14781,22 @@ eine Gast-Sperre, die „bis Check-out" gesetzt war, endet.
 Der Befund mit allen Fundstellen steht in
 `docs/status/2026-12-09-anreise-abreise-untersuchung.md`.
 
-### Vorher: den Fall an den echten Daten belegen
+### Der Befund, auf dem das Einschalten beruht
 
-**Nicht einschalten, bevor die Abfrage gelaufen ist.** Dass der Code es
-zulässt, ist bewiesen; dass es im Haus passiert ist, sagt nur die
-Datenbank (§5.68).
+Dass der Code es zulässt, war bewiesen; dass es im Haus passiert ist,
+sagt nur die Datenbank (§5.68). Gemessen am 09./10.12.2026:
+
+* **Zimmer 310** — Gast dreht am 03.12. auf 25 °C, Abreise am 04.12.,
+  der Widerruf greift ordentlich. Das **Gerät** steht bis zum 10.12. auf
+  25,0 °C, auch im freien Zimmer. Der Widerruf allein reicht also nicht,
+  es muss auch gesendet werden — daher der S1-Fix im selben Zug.
+* **Ventilstunden in freien Zimmern nach der Abreise, sieben Tage:**
+  889 Stunden ohne Übersteuerung gegen 52 mit einer. Die Übersteuerung
+  ist damit **nicht** die Hauptursache — aber sie ist der Teil, der sich
+  mit einem Schalter beheben lässt.
+
+Die Abfrage, die diese Zahlen liefert, läuft weiter unverändert und ist
+der Weg, sie später nachzurechnen:
 
 ```bash
 docker exec -i deploy-db-1 psql -U heizung -d heizung -v ON_ERROR_STOP=1 -f - \
@@ -14789,29 +14816,25 @@ hilft nicht — dann sagt Block 5, ob das Gerät den Sollwert nicht
 übernommen hat (`bestaetigt_ort` leer) oder die Hysterese zurückgehalten
 hat (Spalte `hysterese`).
 
-### Einschalten
+### Einschalten — entfällt
 
-Das Merge-Fenster gilt auch hier: werktags 10 bis 12, und vorher die
-Frage, ob ein Montage- oder Eingangstest läuft (§0.3). Der Schalter
-startet `api`, `celery_worker` und `celery_beat` neu.
+Die Vorgabe im Code ist `true`; mit dem Ausrollen des S1-Fix ist der
+Schalter an. Es ist **kein** Eintrag in der `.env` nötig und kein
+Neustart von Hand — das Ausrollen rekreiert `api`, `celery_worker` und
+`celery_beat` ohnehin (§0.3).
+
+Nur falls auf dem Server eine Zeile steht, die ihn **aus**schaltet:
 
 **SSH (Server, root):**
 
 ```bash
-cd /opt/heizung-sonnblick/infra/deploy
-grep -c ABREISE_BEENDET_UEBERSTEUERUNG .env
+grep ABREISE /opt/heizung-sonnblick/infra/deploy/.env
 ```
 
-*ERWARTET:* `0` — die Zeile gibt es noch nicht. Steht dort `1`, ist der
-Schalter schon gesetzt; dann erst `grep ABREISE .env` lesen, bevor
-geschrieben wird.
-
-```bash
-printf 'ABREISE_BEENDET_UEBERSTEUERUNG=true\n' >> /opt/heizung-sonnblick/infra/deploy/.env
-docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml up -d api celery_worker celery_beat
-```
-
-Das `-f` ist nicht optional (§5.78).
+*ERWARTET:* **nichts**, Status 1 — dann gilt die Vorgabe `true`. Steht
+dort `...=false`, ist der Schalter aus; die Zeile ist dann mit dem
+`sed`-Befehl aus dem Abschnitt *Der Rückweg* zu entfernen (derselbe
+Befehl, umgekehrte Absicht), gefolgt vom `up -d` von dort.
 
 ### Prüfen, dass er wirkt
 
@@ -14822,9 +14845,14 @@ Umgebung der Container:
 docker exec deploy-api-1 printenv ABREISE_BEENDET_UEBERSTEUERUNG
 ```
 
-*ERWARTET:* `true`. Kommt nichts zurück, hat der Container die Datei
-nicht neu gelesen — dann war das `up -d` nicht wirksam (§5.11 ist die
-Schwesterlesson: ein Befehl, der ausgeführt wird, ist kein Nachweis).
+*ERWARTET:* **nichts**, Status 1. Das ist seit dem 10.12.2026 der
+Normalfall und bedeutet „der Schalter ist an“ — die Vorgabe steht im
+Code, nicht in der Umgebung. `printenv` kann sie nicht zeigen.
+
+**Was er stattdessen beweist:** steht dort `false`, ist der Schalter
+**aus**, und die Umgebung schlägt die Vorgabe. Das ist der einzige Fall,
+in dem dieser Befehl etwas sagt (§5.11: ein ausgeführter Befehl ist
+kein Nachweis — hier ist eine leere Antwort keiner).
 
 **Die Wirkung** zeigt sich erst bei der nächsten Abreise mit
 Folgebuchung. Sie ist nicht am Schalter abzulesen, sondern an der
@@ -14880,16 +14908,28 @@ verteilt, je Gerät einmal.
 
 ### Der Rückweg
 
+**Seit dem 10.12.2026 geht der Rückweg über die `.env`**, nicht mehr
+über das Löschen einer Zeile: die Vorgabe im Code ist `true`, also muss
+ein `false` dort **hinein**, um ihn auszuschalten.
+
 ```bash
-sed -i '/^ABREISE_BEENDET_UEBERSTEUERUNG=/d' /opt/heizung-sonnblick/infra/deploy/.env
+printf 'ABREISE_BEENDET_UEBERSTEUERUNG=false\n' >> /opt/heizung-sonnblick/infra/deploy/.env
 docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml up -d api celery_worker celery_beat
 docker exec deploy-api-1 printenv ABREISE_BEENDET_UEBERSTEUERUNG
 ```
 
-*ERWARTET:* der letzte Befehl gibt **nichts** zurück und endet mit
-Status 1. Die Vorgabe im Code ist `false`, und damit verhält sich das
-System buchstäblich wie vor dem Einschalten — das ist als Test
+*ERWARTET:* der letzte Befehl gibt `false` zurück. Damit verhält sich
+das System buchstäblich wie vor dem Einschalten — das ist als Test
 abgesichert (`test_abreise_schalter.py`, Abschnitt 2).
+
+Und zurück zum eingeschalteten Zustand (die Zeile wieder heraus):
+
+```bash
+sed -i '/^ABREISE_BEENDET_UEBERSTEUERUNG=/d' /opt/heizung-sonnblick/infra/deploy/.env
+docker compose -f /opt/heizung-sonnblick/infra/deploy/docker-compose.prod.yml up -d api celery_worker celery_beat
+```
+
+Das `-f` ist in beiden Richtungen nicht optional (§5.78).
 
 **Was der Rückweg nicht zurücknimmt:** bereits widerrufene
 Übersteuerungen bleiben widerrufen. Eine Übersteuerung ist der Wunsch

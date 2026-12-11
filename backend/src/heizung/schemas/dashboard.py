@@ -110,6 +110,39 @@ class DashboardKpiRead(BaseModel):
     #: gibt.
     relais_zonen_stille_min: int | None = None
 
+    # --- S1 vom 10.12.2026: Kachel „Engine sendet nicht" ------------------
+    #
+    # Vom 28.11. bis zum 10.12.2026 hat die Engine hausweit keinen
+    # Sollwert gesendet. 69 Geraete in 39 Zimmern standen am Ende mehr als
+    # ein Grad neben ihrem Soll, und **keine** Kachel dieser Seite hat das
+    # gezeigt: „Geraete online" stand auf 101 von 101, „Letzte Auswertung"
+    # war aktuell, „Funk-Empfang" gruen. Alle drei hatten recht — sie
+    # fragen nach Mechanik, und die war in Ordnung.
+    #
+    # Diese Zahlen fragen nach der **Wirkung** (Paragraph 5.76): stehen
+    # Geraete neben ihrem Soll, ohne dass es jemand so wollte, und wann
+    # ist zuletzt ein Befehl hinausgegangen?
+    #
+    # **Eigene Achse, kein Teil von „Geraete online" und auch nicht von
+    # „nehmen Befehle nicht an".** Dort hat der Abgleich nach drei
+    # Versuchen aufgegeben — es wurde also gesendet. Hier wurde **nicht
+    # gesendet**, und das ist die andere Frage (dieselbe Begruendung wie
+    # bei der Batterie, Paragraph 5.73).
+    #
+    # Die Stufe wird **serverseitig** gebildet, weil die Fristen in den
+    # Settings stehen (``engine_waechter_*``). Sie im Frontend zu rechnen
+    # hiesse, sie dort zu wiederholen (Paragraph 5.53).
+    engine_abweichende_geraete: int = 0
+    #: Geraete ueber der **Geraete**-Frist (Vorgabe sechs Stunden).
+    engine_geraete_ohne_befehl: int = 0
+    #: Alter des juengsten Engine-Befehls im Haus, in Minuten. ``None``
+    #: heisst „es steht keiner in der Datenbank" — und das ist nicht 0.
+    engine_stille_min: int | None = None
+    #: Ob die hausweite Frist ueberschritten ist. Das ist die Zahl, an der
+    #: die Kachel rot wird; die Geraetezahl allein waere es nicht, weil
+    #: eine Abweichung kurz nach einem Wechsel normal ist.
+    engine_warnt: bool = False
+
     # --- Platte laeuft voll (14.11.2026) ---
     #
     # **Warum das auf diese Seite gehoert.** Am 13.11. war die Platte zu

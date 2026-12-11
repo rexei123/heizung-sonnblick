@@ -100,12 +100,17 @@ def _key(dev_eui: str) -> str:
 def _als_grund(rohwert: object) -> str:
     """Redis-Rueckgabe zu einem Grund.
 
-    Zur Laufzeit kommt je nach ``decode_responses`` ``bytes`` oder ``str``.
+    Der Client liefert ``str`` (``redis_client.DECODE_RESPONSES``). Bis
+    zum 11.12.2026 stand hier zusaetzlich ein ``bytes``-Zweig, weil der
+    Client damals nicht entschluesselte. Er ist mit dem Vertrag weg —
+    ein Zweig, der nie laeuft, liest sich bei der naechsten Durchsicht
+    wie ein noetiger Schutz (Paragraph 5.77).
+
     Ein unbekannter Wert wird **nicht** verworfen: der Schluessel stand,
     also soll der Re-Sync stattfinden — nur sein Bericht ist dann der
     Rohwert, und das ist sichtbar statt stumm.
     """
-    wert = rohwert.decode() if isinstance(rohwert, bytes) else str(rohwert)
+    wert = str(rohwert)
     return GRUND_REBOOT if wert == _ALTER_WERT else wert
 
 

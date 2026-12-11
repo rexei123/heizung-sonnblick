@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from statistics import median
-from typing import Any, cast
+from typing import Any
 
 import redis
 from sqlalchemy import select
@@ -83,14 +83,15 @@ async def _read_implausible_counter(dev_eui: str) -> int:
 
     def _sync_get() -> int:
         client = redis_client.get_redis_client()
-        # redis-py-Sync-Client returnt ``bytes | None``. Der Type-Stub von
-        # ``Redis.get`` ist via async/sync-Generic-Overload als
-        # ``Awaitable[Any] | Any | str`` typisiert — zu breit fuer unseren
-        # Sync-Pfad. Explizites Narrowing fuer mypy, kein Runtime-Overhead.
-        value = cast(bytes | None, client.get(f"implausible:{dev_eui}"))
-        if value is None:
-            return 0
-        return int(value.decode("utf-8"))
+        # **Hier stand bis zum 11.12.2026 ein ``cast(bytes | None, ...)``
+        # mit anschliessendem ``.decode("utf-8")``.** Das war richtig,
+        # solange der Client nicht entschluesselte — und es waere mit dem
+        # neuen Vertrag ein ``AttributeError`` geworden, weil ``str`` kein
+        # ``decode`` hat. Eine Zusicherung an mypy, die zur Laufzeit
+        # bricht: genau die Sorte Zeile, die den Vorfall vom 10.12.2026
+        # verborgen hat. Der gemeinsame Umwandler sagt nichts zu, sondern
+        # sieht hin.
+        return redis_client.zu_int(client.get(f"implausible:{dev_eui}"))
 
     try:
         return await asyncio.to_thread(_sync_get)

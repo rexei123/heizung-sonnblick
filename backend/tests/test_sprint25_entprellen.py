@@ -30,7 +30,6 @@ from decimal import Decimal
 
 import pytest
 import pytest_asyncio
-import redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -51,6 +50,7 @@ from heizung.models.room import Room
 from heizung.models.room_type import RoomType
 from heizung.services import entprellen, redis_client
 from heizung.tasks.engine_tasks import _dispatch_downlinks_per_zone
+from tests.redis_doppelgaenger import ZaehlenderDoppelgaenger, redis_server
 
 from .conftest import purge_test_data_by_prefix
 
@@ -72,85 +72,40 @@ FENSTER_S = 60
 # ---------------------------------------------------------------------------
 
 
-class _FakeRedis:
-    """Redis im Speicher — so viel, wie der Dispatch anfasst.
+def _ohne_redis() -> ZaehlenderDoppelgaenger:
+    """Ein Doppelgaenger, bei dem jeder Befehl scheitert.
 
-    ``store`` haelt die **Hashes** dieses Moduls (``entprellen``),
-    ``flach`` die Zeichenketten der Nachbarn: ``resync_flag`` holt sein
-    Flag mit ``getdel``, ``engine_abgleich`` zaehlt mit ``incr`` und
-    sperrt mit ``set(nx=...)``. Beide laufen im selben Dispatch, und ein
-    Doppelgaenger, der nur die eigenen Aufrufe kennt, bricht dort ab, wo
-    der Nachbar beginnt.
-
-    TTL wird ignoriert — sie ist eine Obergrenze gegen eingefrorene
-    Merker, keine Zusicherung, auf der eine Entscheidung steht.
-
-    ``kaputt`` macht jeden Aufruf zu einem ``redis.RedisError``. Damit
-    laesst sich die Pflicht aus Paragraph 0 S5 pruefen: bei Stoerung wird
-    **gesendet**.
-
-    ``aufrufe`` zaehlt **nur** die Zugriffe auf die Hashes dieses Moduls.
-    Sonst koennte der Test „abgeschaltet und doch an Redis gewesen" nicht
-    unterscheiden, wer dort war.
+    Der Ausfall kommt aus fakeredis selbst und ergibt eine echte
+    ``redis.ConnectionError``, also eine ``redis.RedisError`` — genau die
+    Ausnahme, die der Produktionscode faengt. Der Eigenbau warf sie von
+    Hand; das war eine Annahme darueber, welche Ausnahme der Betrieb
+    sieht, und sie war nie geprueft.
     """
-
-    def __init__(self, *, kaputt: bool = False) -> None:
-        self.store: dict[str, dict[str, str]] = {}
-        self.flach: dict[str, str] = {}
-        self.kaputt = kaputt
-        self.aufrufe = 0
-
-    def _pruefe(self, *, eigen: bool = False) -> None:
-        if eigen:
-            self.aufrufe += 1
-        if self.kaputt:
-            raise redis.RedisError("Doppelgaenger: Redis nicht erreichbar")
-
-    # --- Hashes: das Entprellen -----------------------------------------
-    def hgetall(self, key: str) -> dict[str, str]:
-        self._pruefe(eigen=True)
-        return dict(self.store.get(key, {}))
-
-    def hset(self, key: str, *, mapping: dict[str, str]) -> int:
-        self._pruefe(eigen=True)
-        self.store.setdefault(key, {}).update(mapping)
-        return len(mapping)
-
-    def delete(self, key: str) -> int:
-        self._pruefe(eigen=True)
-        weg = self.store.pop(key, None) is not None
-        return 1 if weg or self.flach.pop(key, None) is not None else 0
-
-    # --- Zeichenketten: die Nachbarn im selben Dispatch -----------------
-    def set(self, key: str, value: str, *, nx: bool = False, ex: int | None = None) -> bool | None:
-        self._pruefe()
-        if nx and key in self.flach:
-            return None
-        self.flach[key] = value
-        return True
-
-    def get(self, key: str) -> str | None:
-        self._pruefe()
-        return self.flach.get(key)
-
-    def getdel(self, key: str) -> str | None:
-        self._pruefe()
-        return self.flach.pop(key, None)
-
-    def incr(self, key: str) -> int:
-        self._pruefe()
-        neu = int(self.flach.get(key, "0")) + 1
-        self.flach[key] = str(neu)
-        return neu
-
-    def expire(self, key: str, ttl: int) -> bool:  # noqa: ARG002 - TTL ignoriert
-        self._pruefe()
-        return key in self.store or key in self.flach
+    server = redis_server()
+    doppel = ZaehlenderDoppelgaenger(server=server)
+    server.connected = False
+    return doppel
 
 
 @pytest.fixture
-def fake_redis(monkeypatch: pytest.MonkeyPatch) -> _FakeRedis:
-    falsch = _FakeRedis()
+def fake_redis(monkeypatch: pytest.MonkeyPatch) -> ZaehlenderDoppelgaenger:
+    """Der gemeinsame Doppelgaenger (seit 11.12.2026), mit Zaehler.
+
+    **Hier stand bis zum 11.12.2026 ein Eigenbau, und der hat den Vorfall
+    vom 10.12.2026 zwoelf Tage verborgen.** Seine ``hgetall`` gab
+    ``dict[str, str]`` zurueck, der echte Client ``dict[bytes, bytes]`` —
+    die Suite war gruen, waehrend die Anlage hausweit keinen Sollwert
+    mehr bekam (Paragraph 5.55). Nach dem Befund wurde der Eigenbau auf
+    ``bytes`` umgestellt; das war richtig und blieb doch eine eigene
+    Annahme darueber, was Redis antwortet.
+
+    Jetzt kommt das Verhalten von fakeredis, und
+    ``decode_responses`` aus ``redis_client`` — es gibt keinen Schalter,
+    an dem diese Datei anders stehen koennte als die Produktion.
+    ``test_redis_vertrag.py`` haelt den Doppelgaenger gegen ein echtes
+    Redis.
+    """
+    falsch = ZaehlenderDoppelgaenger()
     monkeypatch.setattr(redis_client, "get_redis_client", lambda: falsch)
     return falsch
 
@@ -171,15 +126,17 @@ def entprellen_an(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_die_erste_aenderung_wird_gesammelt(fake_redis: _FakeRedis) -> None:
+def test_die_erste_aenderung_wird_gesammelt(fake_redis: ZaehlenderDoppelgaenger) -> None:
     urteil = entprellen.pruefe("d2500000000001", 25, fenster_s=FENSTER_S)
     assert urteil.senden is False
     assert urteil.alter_s == 0
     assert "gesammelt" in urteil.grund
-    assert fake_redis.store, "kein Merker angelegt"
+    assert fake_redis.keys("entprell:sollwert:*"), "kein Merker angelegt"
 
 
-def test_eine_zweite_aenderung_verschiebt_das_fenster_nicht(fake_redis: _FakeRedis) -> None:
+def test_eine_zweite_aenderung_verschiebt_das_fenster_nicht(
+    fake_redis: ZaehlenderDoppelgaenger,
+) -> None:
     """Sonst bekaeme ein Geraet mit wechselndem Wunsch **nie** einen Befehl.
 
     Dieselbe Falle wie bei der TTL in ``engine_abgleich.versuch_gezaehlt``:
@@ -198,42 +155,46 @@ def test_eine_zweite_aenderung_verschiebt_das_fenster_nicht(fake_redis: _FakeRed
 
     # Dreissig Sekunden sind vergangen — gesetzt statt abgewartet.
     vor_dreissig = int(time.time()) - 30
-    fake_redis.store[f"entprell:sollwert:{eui}"]["seit"] = str(vor_dreissig)
+    fake_redis.hset(f"entprell:sollwert:{eui}", mapping={"seit": str(vor_dreissig)})
 
     urteil = entprellen.pruefe(eui, 22, fenster_s=FENSTER_S)
     assert urteil.senden is False
     assert urteil.alter_s == 30, "das Alter kommt nicht vom alten Anfang"
-    eintrag = fake_redis.store[f"entprell:sollwert:{eui}"]
+    eintrag = fake_redis.hgetall(f"entprell:sollwert:{eui}")
     assert eintrag["seit"] == str(vor_dreissig), "das Fenster ist verschoben worden"
     # Der Wert ist nachgezogen — er steht fuer das Protokoll da, nicht
     # fuer den Versand.
     assert eintrag["wert"] == "22"
 
 
-def test_nach_ablauf_wird_gesendet_und_der_merker_geloescht(fake_redis: _FakeRedis) -> None:
+def test_nach_ablauf_wird_gesendet_und_der_merker_geloescht(
+    fake_redis: ZaehlenderDoppelgaenger,
+) -> None:
     eui = "d2500000000003"
     entprellen.pruefe(eui, 25, fenster_s=FENSTER_S)
     # Den Merker in die Vergangenheit setzen, statt zu warten.
-    fake_redis.store[f"entprell:sollwert:{eui}"]["seit"] = str(int(time.time()) - FENSTER_S - 1)
+    fake_redis.hset(
+        f"entprell:sollwert:{eui}", mapping={"seit": str(int(time.time()) - FENSTER_S - 1)}
+    )
 
     urteil = entprellen.pruefe(eui, 25, fenster_s=FENSTER_S)
     assert urteil.senden is True
     assert "abgelaufen" in urteil.grund
-    assert f"entprell:sollwert:{eui}" not in fake_redis.store, "Merker nicht geloescht"
+    assert not fake_redis.exists(f"entprell:sollwert:{eui}"), "Merker nicht geloescht"
 
 
-def test_genau_auf_der_grenze_wird_gesendet(fake_redis: _FakeRedis) -> None:
+def test_genau_auf_der_grenze_wird_gesendet(fake_redis: ZaehlenderDoppelgaenger) -> None:
     """``>=`` und nicht ``>``: eine Sekunde Streit ueber die Grenze ist
     keine Entscheidung, aber ein Fenster, das bei genau 60 noch sammelt,
     verschiebt den Versand um einen ganzen Tick.
     """
     eui = "d2500000000004"
     entprellen.pruefe(eui, 25, fenster_s=FENSTER_S)
-    fake_redis.store[f"entprell:sollwert:{eui}"]["seit"] = str(int(time.time()) - FENSTER_S)
+    fake_redis.hset(f"entprell:sollwert:{eui}", mapping={"seit": str(int(time.time()) - FENSTER_S)})
     assert entprellen.pruefe(eui, 25, fenster_s=FENSTER_S).senden is True
 
 
-def test_fenster_null_sendet_und_fasst_redis_nicht_an(fake_redis: _FakeRedis) -> None:
+def test_fenster_null_sendet_und_fasst_redis_nicht_an(fake_redis: ZaehlenderDoppelgaenger) -> None:
     """Abgeschaltet heisst: keine Wartezeit **und** kein Zustand.
 
     Ein abgeschalteter Mechanismus, der trotzdem Schluessel anlegt, ist
@@ -256,37 +217,37 @@ def test_bei_redis_ausfall_wird_gesendet(
     senden. Ein Puffer, der bei Stoerung Befehle verschluckt, ist
     schlimmer als keiner.
     """
-    monkeypatch.setattr(redis_client, "get_redis_client", lambda: _FakeRedis(kaputt=True))
+    monkeypatch.setattr(redis_client, "get_redis_client", lambda: _ohne_redis())
     with caplog.at_level(logging.WARNING, logger="heizung.services.entprellen"):
         urteil = entprellen.pruefe("d2500000000006", 25, fenster_s=FENSTER_S)
     assert urteil.senden is True
     assert urteil.grund == "entprellen_ohne_redis"
 
 
-def test_ein_unlesbarer_merker_gilt_als_keiner(fake_redis: _FakeRedis) -> None:
+def test_ein_unlesbarer_merker_gilt_als_keiner(fake_redis: ZaehlenderDoppelgaenger) -> None:
     """Ein kaputter Schluessel darf den Tick nicht abbrechen.
 
     Er wird wie „kein Merker" gelesen, der naechste Aufruf legt ihn neu.
     """
     eui = "d2500000000007"
-    fake_redis.store[f"entprell:sollwert:{eui}"] = {"wert": "x", "seit": "keine-zahl"}
+    fake_redis.hset(f"entprell:sollwert:{eui}", mapping={"wert": "x", "seit": "keine-zahl"})
     urteil = entprellen.pruefe(eui, 25, fenster_s=FENSTER_S)
     assert urteil.senden is False
-    assert fake_redis.store[f"entprell:sollwert:{eui}"]["seit"].isdigit()
+    assert fake_redis.hgetall(f"entprell:sollwert:{eui}")["seit"].isdigit()
 
 
-def test_verwirf_loescht_und_wirft_nicht(fake_redis: _FakeRedis) -> None:
+def test_verwirf_loescht_und_wirft_nicht(fake_redis: ZaehlenderDoppelgaenger) -> None:
     eui = "d2500000000008"
     entprellen.pruefe(eui, 25, fenster_s=FENSTER_S)
     entprellen.verwirf(eui)
-    assert f"entprell:sollwert:{eui}" not in fake_redis.store
+    assert not fake_redis.exists(f"entprell:sollwert:{eui}")
     # Zweimal loeschen ist kein Fehler — im Tick kommt es vor.
     entprellen.verwirf(eui)
 
 
 def test_verwirf_bei_redis_ausfall_wirft_nicht(monkeypatch: pytest.MonkeyPatch) -> None:
     """Der Tick darf an einem Redis-Ausfall nicht sterben (Paragraph 0 S5)."""
-    monkeypatch.setattr(redis_client, "get_redis_client", lambda: _FakeRedis(kaputt=True))
+    monkeypatch.setattr(redis_client, "get_redis_client", lambda: _ohne_redis())
     entprellen.verwirf("d2500000000009")
 
 
@@ -369,7 +330,7 @@ async def _ticks(session: AsyncSession, room: Room) -> tuple[list[dict], list[di
 async def test_der_erste_tick_sendet_nicht_und_schreibt_keinen_befehl(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
     entprellen_an: None,
 ) -> None:
     """Gesammelt statt gesendet — und **kein** ``ControlCommand``.
@@ -399,7 +360,7 @@ async def test_der_erste_tick_sendet_nicht_und_schreibt_keinen_befehl(
 async def test_der_zweite_tick_nach_ablauf_sendet(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
     entprellen_an: None,
 ) -> None:
     """Der Gewinn: **ein** Publish statt zwei.
@@ -411,8 +372,9 @@ async def test_der_zweite_tick_nach_ablauf_sendet(
     await _ticks(db_session, room)
     assert gesendet == []
 
-    fake_redis.store[f"entprell:sollwert:{dev.dev_eui}"]["seit"] = str(
-        int(time.time()) - FENSTER_S - 1
+    fake_redis.hset(
+        f"entprell:sollwert:{dev.dev_eui}",
+        mapping={"seit": str(int(time.time()) - FENSTER_S - 1)},
     )
     per_dev, per_zone = await _ticks(db_session, room)
 
@@ -426,7 +388,7 @@ async def test_der_zweite_tick_nach_ablauf_sendet(
 async def test_ein_boost_geht_sofort_hinaus_und_loescht_den_merker(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
     entprellen_an: None,
 ) -> None:
     """Die eine Sollwertaenderung, die der Gast sofort spueren soll.
@@ -438,7 +400,7 @@ async def test_ein_boost_geht_sofort_hinaus_und_loescht_den_merker(
     room, zone, dev = await _zimmer_mit_geraet(db_session)
     # Erster Tick sammelt.
     await _ticks(db_session, room)
-    assert f"entprell:sollwert:{dev.dev_eui}" in fake_redis.store
+    assert fake_redis.exists(f"entprell:sollwert:{dev.dev_eui}")
 
     per_dev, _ = await _dispatch_downlinks_per_zone(
         session=db_session,
@@ -452,13 +414,13 @@ async def test_ein_boost_geht_sofort_hinaus_und_loescht_den_merker(
     assert gesendet == [(dev.dev_eui, 25)]
     assert per_dev[0]["status"] == "sent"
     assert "Boost umgeht das Entprellen" in per_dev[0]["hysteresis_reason"]
-    assert f"entprell:sollwert:{dev.dev_eui}" not in fake_redis.store
+    assert not fake_redis.exists(f"entprell:sollwert:{dev.dev_eui}")
 
 
 async def test_eine_andere_uebersteuerung_wird_entprellt(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
     entprellen_an: None,
 ) -> None:
     """Nur der **Boost** umgeht das Fenster, nicht jede Uebersteuerung.
@@ -484,7 +446,7 @@ async def test_eine_andere_uebersteuerung_wird_entprellt(
 async def test_wenn_nichts_zu_senden_ist_faellt_der_merker(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
     entprellen_an: None,
 ) -> None:
     """Der eigentliche Gewinn: 20, dann 25, dann wieder 20 — **kein** Downlink.
@@ -511,7 +473,7 @@ async def test_wenn_nichts_zu_senden_ist_faellt_der_merker(
 
     # Tick 1: die Steuerung will 25 -> gesammelt.
     await _ticks(db_session, room)
-    assert f"entprell:sollwert:{dev.dev_eui}" in fake_redis.store
+    assert fake_redis.exists(f"entprell:sollwert:{dev.dev_eui}")
     assert gesendet == []
 
     # Tick 2: sie will wieder 20 -> Hysterese schweigt, Merker faellt.
@@ -524,7 +486,7 @@ async def test_wenn_nichts_zu_senden_ist_faellt_der_merker(
     )
     assert gesendet == []
     assert per_dev[0]["status"] == "skipped_hysteresis"
-    assert f"entprell:sollwert:{dev.dev_eui}" not in fake_redis.store, (
+    assert not fake_redis.exists(f"entprell:sollwert:{dev.dev_eui}"), (
         "der Merker haengt — der naechste echte Wunsch ginge sofort hinaus"
     )
 
@@ -532,7 +494,7 @@ async def test_wenn_nichts_zu_senden_ist_faellt_der_merker(
 async def test_ohne_entprellen_sendet_der_erste_tick(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
 ) -> None:
     """Die Gegenprobe, und sie ist die Vorgabe der uebrigen Suite.
 
@@ -553,7 +515,7 @@ async def test_ohne_entprellen_sendet_der_erste_tick(
 async def test_eine_belegung_aendert_am_entprellen_nichts(
     db_session: AsyncSession,
     gesendet: list[tuple[str, int]],
-    fake_redis: _FakeRedis,
+    fake_redis: ZaehlenderDoppelgaenger,
     entprellen_an: None,
 ) -> None:
     """Das Fenster haengt am **Geraet**, nicht am Zustand des Zimmers.

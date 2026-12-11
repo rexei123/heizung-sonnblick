@@ -139,6 +139,11 @@ const AUFFAELLIG = {
   zimmer_gesamt: 30,
   min_zimmer: 5,
   min_anteil_pct: "20",
+  // S1 vom 10.12.2026: Pflichtfeld im Zod-Schema. Hier bewusst ein
+  // Datum **vor** `von`, damit der Hinweis in diesen Mocks nicht
+  // erscheint und die Zusicherungen dieser Dateien unberuehrt bleiben.
+  steuerung_aktiv_ab: "2026-01-01",
+  daten_vor_steuerung: false,
   auffaelligkeiten: [FALL_GRUPPE],
   wartend: [
     {

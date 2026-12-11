@@ -36,6 +36,12 @@ interface Kpi {
   platte_prozent: number;
   platte_frei_gb: number;
   platte_warnt: boolean;
+  // S1 vom 10.12.2026 (siehe `lib/api/types.ts`): Geraete ohne Erklaerung
+  // neben ihrem Soll. Pflichtfelder im Zod-Schema, also auch hier.
+  engine_abweichende_geraete: number;
+  engine_geraete_ohne_befehl: number;
+  engine_stille_min: number | null;
+  engine_warnt: boolean;
 }
 
 const BASE_KPI: Kpi = {
@@ -64,6 +70,10 @@ const BASE_KPI: Kpi = {
   platte_prozent: 64,
   platte_frei_gb: 27.0,
   platte_warnt: false,
+  engine_abweichende_geraete: 0,
+  engine_geraete_ohne_befehl: 0,
+  engine_stille_min: 3,
+  engine_warnt: false,
 };
 
 async function mockKpi(
@@ -125,7 +135,7 @@ test.describe("Sprint 14c Dashboard", () => {
     // Lage, die am 12./13.11. vierzehn Stunden bestanden hat, ohne
     // irgendwo zu stehen. Und am 08.11. „Befehle nicht angenommen"
     // (Sprint 25 T3).
-    await expect(page.getByTestId("kpi-card")).toHaveCount(14);
+    await expect(page.getByTestId("kpi-card")).toHaveCount(15);
   });
 
   test("Schwache-Batterie-Kachel: battery_low_count, warning-soft wenn > 0", async ({
@@ -199,7 +209,7 @@ test.describe("Sprint 14c Dashboard", () => {
     // 14, seit „Plattenplatz" am 14.11.2026 dazugekommen ist.
     // **Die zweite Stelle mit dieser Zahl**, und sie ist beim ersten Lauf
     // rot geworden — eine Kachel mehr aendert zwei Tests, nicht einen.
-    await expect(cards).toHaveCount(14);
+    await expect(cards).toHaveCount(15);
     // **Erst messen, wenn die Schriften geladen sind.** Dieser Test ist
     // am 08. und am 10.11.2026 im Gesamtlauf gefallen (`boundingBox` war
     // `null`) und allein jedes Mal gruen.

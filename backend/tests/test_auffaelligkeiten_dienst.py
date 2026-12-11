@@ -394,7 +394,18 @@ async def test_vier_zimmer_ohne_anteil_fallen_durch_die_schranke(
 async def test_fuenf_zimmer_genuegen_auch_ohne_anteil(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dieselbe Lage mit einem Zimmer mehr — und sie steht in der Liste."""
+    """Dieselbe Lage mit einem Zimmer mehr — und sie steht in der Liste.
+
+    **``regel7_stumm_tage`` wird hier auf 0 gesetzt** (S1 vom 10.12.2026).
+    Regel 7 schweigt sonst, solange das Fenster in die Tage hineinreicht,
+    in denen die Engine keine Sollwerte gesendet hat. Gegenstand dieses
+    Tests ist aber die **Schranke** der Regel, nicht ihr Schweigen — und
+    ein Test, der nur bis zu einem Datum gruen ist, ist ein Test mit
+    Ablaufdatum (Paragraph 5.59, Nachtrag vom 01.11.2026).
+    """
+    monkeypatch.setenv("REGEL7_STUMM_TAGE", "0")
+    monkeypatch.setenv("STEUERUNG_AKTIV_AB", "2000-01-01")
+    get_settings.cache_clear()
     settings = get_settings()
     _setze_datenlage(monkeypatch, _vorheizlage(settings.auffaellig_min_zimmer))
 
@@ -505,11 +516,21 @@ async def test_ohne_wetter_warten_die_wetter_regeln_mit_namen(
 
     ergebnis = await dienst.lies_auffaelligkeiten(session, aufraeumen=False)
 
-    assert {w.nummer for w in ergebnis.wartend} == {6, 20}
-    for wartend in ergebnis.wartend:
+    # Regel 7 steht seit dem 10.12.2026 mit **eigenem Grund** in derselben
+    # Liste (S1). Geprueft wird deshalb getrennt: die Wetter-Regeln nennen
+    # Tage, die stummen nennen einen Satz. Beide in einer Liste ist
+    # Absicht — fuer den Leser ist es dieselbe Aussage.
+    wetter = [w for w in ergebnis.wartend if w.grund is None]
+    stumm = [w for w in ergebnis.wartend if w.grund is not None]
+    assert {w.nummer for w in wetter} == {6, 20}
+    assert {w.nummer for w in stumm} == {7}
+    for wartend in wetter:
         assert wartend.tage_vorhanden == zu_wenig
         assert wartend.tage_noetig == settings.wetter_min_tage
         assert wartend.titel
+    for wartend in stumm:
+        assert wartend.titel
+        assert "urteilt wieder ab" in (wartend.grund or "")
 
 
 @db
@@ -517,6 +538,16 @@ async def test_ohne_wetter_warten_die_wetter_regeln_mit_namen(
 async def test_mit_genug_wetter_wartet_niemand(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Genug Wetter **und** keine Stummschaltung — dann wartet niemand.
+
+    Das zweite ist seit dem 10.12.2026 noetig: Regel 7 schweigt bis
+    14 Tage nach ``steuerung_aktiv_ab``, und das ist kein Warten auf
+    Wetter. Der Test setzt beides, damit er die Aussage prueft, die sein
+    Name nennt.
+    """
+    monkeypatch.setenv("REGEL7_STUMM_TAGE", "0")
+    monkeypatch.setenv("STEUERUNG_AKTIV_AB", "2000-01-01")
+    get_settings.cache_clear()
     settings = get_settings()
     _setze_datenlage(
         monkeypatch,

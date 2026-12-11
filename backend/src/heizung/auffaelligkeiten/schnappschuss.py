@@ -45,10 +45,17 @@ logger = logging.getLogger(__name__)
 
 #: Die Formatversion von ``auffaelligkeiten_stand.inhalt``.
 #:
-#: Hochzaehlen, wer ein Feld an ``Befund``, ``Posten``, ``Vorschlag``
-#: oder ``Fall`` haengt oder eines entfernt. Nicht hochzaehlen bei einer
-#: neuen Regel: die ist ein Wert, kein Feld.
-VERSION = 1
+#: Hochzaehlen, wer ein Feld an ``Befund``, ``Posten``, ``Vorschlag``,
+#: ``Fall`` oder ``WartendeRegel`` haengt oder eines entfernt. Nicht
+#: hochzaehlen bei einer neuen Regel: die ist ein Wert, kein Feld.
+#:
+#: **2 seit dem 10.12.2026**: ``WartendeRegel`` hat einen ``grund``
+#: bekommen. Das Feld hat eine Vorgabe, eine alte Zeile waere also
+#: lesbar — und wuerde Regel 7 als „wartet auf Wetterdaten" ausgeben,
+#: was sie nicht tut. Ein uebergangener Schnappschuss kostet eine halbe
+#: Stunde Anzeige, eine falsche Begruendung kostet Vertrauen in alle
+#: anderen.
+VERSION = 2
 
 
 class VorschlagJson(BaseModel):
@@ -104,6 +111,7 @@ class WartendJson(BaseModel):
     titel: str
     tage_vorhanden: int
     tage_noetig: int
+    grund: str | None = None
 
 
 class StandJson(BaseModel):
@@ -182,6 +190,7 @@ def nach_json(ergebnis: Auffaelligkeiten) -> dict[str, Any]:
                 titel=w.titel,
                 tage_vorhanden=w.tage_vorhanden,
                 tage_noetig=w.tage_noetig,
+                grund=w.grund,
             )
             for w in ergebnis.wartend
         ],
@@ -232,6 +241,7 @@ def aus_json(inhalt: dict[str, Any]) -> Auffaelligkeiten | None:
                 titel=w.titel,
                 tage_vorhanden=w.tage_vorhanden,
                 tage_noetig=w.tage_noetig,
+                grund=w.grund,
             )
             for w in stand.wartend
         ],

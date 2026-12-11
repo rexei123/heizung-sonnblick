@@ -51,6 +51,7 @@ app: Celery = Celery(
         "heizung.tasks.schutz_tasks",
         "heizung.tasks.wetter_tasks",
         "heizung.tasks.auffaelligkeiten_tasks",
+        "heizung.tasks.waechter_tasks",
     ],
 )
 
@@ -174,6 +175,23 @@ app.conf.update(
         "funk-waechter-hourly": {
             "task": "heizung.pruefe_funkqualitaet",
             "schedule": crontab(minute=50),
+            "options": {"queue": "heizung_default"},
+        },
+        # S1 vom 10.12.2026: geht ueberhaupt ein Engine-Befehl hinaus?
+        #
+        # **Alle zehn Minuten, und das ist kein Kompromiss.** Die Fristen
+        # sind zwei Stunden (hausweit) und sechs (je Geraet) — ein engerer
+        # Takt findet nichts frueher. Weiter waere auch vertretbar, aber
+        # bei einem Befund soll nicht noch eine Stunde verstreichen.
+        #
+        # Der Anlass: zwischen dem 28.11. und dem 10.12.2026 hat die
+        # Engine hausweit keinen Sollwert gesendet, und **kein** Melder hat
+        # angeschlagen. Alle vorhandenen pruefen Mechanik — Takt, Funk,
+        # Offline-Alter —, und die war in Ordnung. Dieser hier prueft die
+        # Wirkung (Paragraph 5.76).
+        "engine-stille-waechter-every-10min": {
+            "task": "heizung.pruefe_engine_stille",
+            "schedule": 600.0,
             "options": {"queue": "heizung_default"},
         },
         # Sprint 25 T8: der Totalausfall-Alarm. Alle fuenf Minuten, und

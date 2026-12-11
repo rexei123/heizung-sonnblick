@@ -287,6 +287,23 @@ class Regel:
     #: Geraet. Eine Buendelung darueber waere eine Karte mit einem Posten
     #: und einem schlechteren Titel.
     sammelt_selbst: bool = False
+    #: ``True`` heisst: die Regel schweigt, solange das Analysefenster noch
+    #: in die Zeit vor ``steuerung_aktiv_ab`` hineinreicht (plus
+    #: ``regel7_stumm_tage``). Bis dahin steht sie unter „Sammelt Daten"
+    #: **mit Grund** — und nicht als Regel, die nichts gefunden hat
+    #: (Paragraph 5.79).
+    #:
+    #: Es gibt genau einen Fall, Regel 7. Sie urteilt darueber, wie lange
+    #: vor der Anreise der Sollwert erreicht war — und waehrend die Engine
+    #: nicht gesendet hat, war er **immer** erreicht, weil das Zimmer nie
+    #: abgekuehlt ist. Ihr Befund in dieser Zeit ist kein Messfehler,
+    #: sondern die Folge des Stillstands, und er fordert zu einer
+    #: Verstellung auf, die nichts verbessert.
+    #:
+    #: Warum ein Feld und keine Abfrage des Schluessels im Dienst: ein
+    #: ``if schluessel == "zu_frueh_vorgeheizt"`` dort waere eine zweite
+    #: Stelle, an der ueber eine Regel entschieden wird (Paragraph 5.53).
+    braucht_gesteuerte_daten: bool = False
 
     @property
     def buendelt(self) -> bool:

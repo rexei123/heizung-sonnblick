@@ -480,6 +480,14 @@ export const wartendeRegelSchema = z.object({
   titel: z.string(),
   tage_vorhanden: z.number(),
   tage_noetig: z.number(),
+  /**
+   * Der Grund als fertiger Satz, wenn es **nicht** das Wetter ist —
+   * seit S1 vom 10.12.2026 (Regel 7 schweigt). `null` heißt „wartet auf
+   * Wetterdaten"; der Satz dazu entsteht hier, weil er die beiden Zahlen
+   * braucht. Ein Satz, der ein Datum aus der Konfiguration nennt,
+   * entsteht im Backend (§5.53).
+   */
+  grund: z.string().nullable().default(null),
 });
 
 export const auffaelligkeitenSchema = z.object({
@@ -495,6 +503,14 @@ export const auffaelligkeitenSchema = z.object({
   /** Die Schranke **aus der Antwort**, nicht hier getippt (§5.77). */
   min_zimmer: z.number(),
   min_anteil_pct: dezimalPflicht,
+  /**
+   * S1 vom 10.12.2026: ab wann die Daten eine **gesteuerte** Anlage
+   * beschreiben, und ob dieses Fenster noch davor beginnt. `daten_vor_
+   * steuerung` ist BACKEND-berechnet — ein Datumsvergleich hier wäre die
+   * zweite Stelle, an der dasselbe entschieden wird (§5.53).
+   */
+  steuerung_aktiv_ab: z.string(),
+  daten_vor_steuerung: z.boolean().default(false),
   auffaelligkeiten: z.array(auffaelligkeitSchema),
   /**
    * Regeln ohne Wetterdaten. Eigene Liste und nicht stillschweigend
