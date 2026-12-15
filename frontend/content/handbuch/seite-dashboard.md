@@ -3,7 +3,7 @@ titel: Dashboard
 kategorie: Die Seiten
 stichworte: Übersicht, Kacheln, Melder, Algorithmen-Lauf, Belegungsliste, Relais, Tipps, Vorschläge, Einstellung öffnen
 rollen: alle
-stand: 2026-12-10
+stand: 2026-12-11
 route: /
 ---
 
@@ -14,6 +14,13 @@ Alles andere steht auf den Seiten darunter.
 
 **Belegte Zimmer** und **Ø Raumtemperatur** sind Lagebilder, keine
 Melder. Sie sagen, wie das Haus gerade dasteht.
+
+Der Mittelwert nimmt je Gerät den **jüngsten Messwert**. Fragt jemand
+die Geräte etwas ab — etwa ihren Betriebsmodus —, kommt deren Antwort
+als Funkspruch ohne Temperatur an. Solche Antworten übergeht die
+Kachel seit dem 11.12.2026; vorher hätte sie das betroffene Gerät bis
+zur nächsten Messung nicht mitgezählt, und bei einer Abfrage an alle
+Geräte wäre für einige Minuten ein zu dünner Mittelwert dagestanden.
 
 **Geräte online** zählt die Thermostate, von denen in der jüngsten Zeit
 etwas gekommen ist. Eine Zahl, die unter der Gesamtzahl liegt, ist nicht

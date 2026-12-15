@@ -855,7 +855,7 @@ function OverrideCard({ override }: { override: DeviceActiveOverride | null }) {
       ) : (
         <div className="mt-2 space-y-1 text-sm">
           <div className="text-text-primary font-medium">
-            Override aktiv · {override.setpoint_celsius.toFixed(1)} °C
+            Override aktiv · {formatTemperature(override.setpoint_celsius)}
           </div>
           <div className="text-text-tertiary text-xs">
             Quelle: {OVERRIDE_SOURCE_LABEL[override.source]} · läuft bis:{" "}

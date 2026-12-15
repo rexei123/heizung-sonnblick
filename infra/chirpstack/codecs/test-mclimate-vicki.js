@@ -226,9 +226,46 @@ function arrayEq(actual, expected, label) {
     eq(r.data.target_temperature, 19.5, 'setpoint reply no fPort: target');
 })();
 
+// --- Test 20: Betriebsmodus-Reply 0x18 (11.12.2026) ---
+// Befund "Ventil dauerhaft offen": vier Geraete melden 100 % Ventil bei
+// Ist > Soll + 4..15 K. Im Zielwert-Modus unmoeglich. Der Modus steht in
+// KEINEM Uplink von selbst — er muss mit 0x18 erfragt werden, und bis zum
+// 11.12.2026 lief die Antwort in decodePeriodicReport und ging dort als
+// "unknown periodic report" verloren (dieselbe Falle wie 0x15 in
+// Sprint 23 T1b).
+(function () {
+    var modi = [
+        [0x00, 'manual'],
+        [0x01, 'target_temperature'],
+        [0x02, 'external_sensor']
+    ];
+    modi.forEach(function (paar) {
+        var r = decodeUplink({ bytes: [0x18, paar[0]], fPort: 1 });
+        eq(r.data.report_type, 'operational_mode_reply',
+            'mode reply 0x' + paar[0] + ': report_type');
+        eq(r.data.operational_mode, paar[0],
+            'mode reply 0x' + paar[0] + ': operational_mode');
+        eq(r.data.operational_mode_name, paar[1],
+            'mode reply 0x' + paar[0] + ': name');
+    });
+
+    // Ein Modus, den die Hersteller-Doku nicht nennt, wird nicht geraten
+    // und nicht verschwiegen: der Rohwert kommt mit, dazu eine Warnung.
+    var fremd = decodeUplink({ bytes: [0x18, 0x03], fPort: 1 });
+    eq(fremd.data.operational_mode, 3, 'mode reply 0x03: Rohwert bleibt');
+    eq(fremd.data.operational_mode_name, 'undocumented', 'mode reply 0x03: name');
+    eq(fremd.warnings.length, 1, 'mode reply 0x03: eine Warnung');
+
+    // Ein zu kurzer Frame traegt wenigstens den report_type — ohne ihn
+    // waere er fuer den Subscriber ein Messwert aus lauter NULL.
+    var kurz = decodeUplink({ bytes: [0x18], fPort: 1 });
+    eq(kurz.data.report_type, 'operational_mode_reply', 'mode reply kurz: report_type');
+    eq(kurz.errors.length, 1, 'mode reply kurz: ein Fehler');
+})();
+
 // --- Resultat ---
 if (failures.length === 0) {
-    console.log('OK — 19/19 tests passed');
+    console.log('OK — 20/20 tests passed');
     process.exit(0);
 } else {
     console.error('FAIL — ' + failures.length + ' failure(s):');
