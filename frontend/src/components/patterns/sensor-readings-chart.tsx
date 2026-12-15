@@ -5,6 +5,7 @@ import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from "r
 
 import { ChartContainer } from "@/components/patterns/chart-container";
 import type { SensorReading } from "@/lib/api/types";
+import { formatTemperature } from "@/lib/format";
 
 interface Props {
   readings: SensorReading[];
@@ -78,7 +79,7 @@ export function SensorReadingsChart({ readings }: Props) {
             labelStyle={{ color: "var(--color-text-primary)", fontWeight: 500 }}
             formatter={(value, name) => {
               const num = typeof value === "number" ? value : Number(value);
-              const formatted = Number.isFinite(num) ? `${num.toFixed(1)} °C` : "–";
+              const formatted = formatTemperature(num);
               const label = name === "temperature" ? "Temperatur" : "Sollwert";
               return [formatted, label];
             }}

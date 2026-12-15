@@ -107,11 +107,12 @@ test.describe("Sprint 14e — ZoneCard-Header (FU-1 + FU-2)", () => {
 
     const ist = page.getByTestId("zone-card-201-mean-temp");
     await expect(ist).toContainText("Ist-Temp");
-    await expect(ist).toContainText("21.4 °C");
+    // 15.12.2026: Komma statt Punkt, siehe Kopf dieser Datei.
+    await expect(ist).toContainText("21,4 °C");
 
     const soll = page.getByTestId("zone-card-201-effective-setpoint");
     await expect(soll).toContainText("Soll");
-    await expect(soll).toContainText("21.0 °C");
+    await expect(soll).toContainText("21,0 °C");
 
     // Ohne Override: kein Source-Badge im Soll-Slot.
     await expect(page.getByTestId("zone-card-201-soll-source")).toHaveCount(0);
@@ -135,8 +136,8 @@ test.describe("Sprint 14e — ZoneCard-Header (FU-1 + FU-2)", () => {
 
     const soll = page.getByTestId("zone-card-201-effective-setpoint");
     // Override-Wert (23.0) gewinnt, nicht engine_setpoint_c (21.0).
-    await expect(soll).toContainText("23.0 °C");
-    await expect(soll).not.toContainText("21.0 °C");
+    await expect(soll).toContainText("23,0 °C");
+    await expect(soll).not.toContainText("21,0 °C");
 
     // Source-Badge sichtbar (Gast/Mitarbeiter erkennbar).
     const src = page.getByTestId("zone-card-201-soll-source");
@@ -144,20 +145,32 @@ test.describe("Sprint 14e — ZoneCard-Header (FU-1 + FU-2)", () => {
     await expect(src).toContainText("24 Stunden (Mitarbeiter)");
   });
 
-  test("Null-Werte rendern als Em-Dash (R2)", async ({ page }) => {
+  test("Null-Werte rendern als Strich, nicht als 0,0 (R2)", async ({ page }) => {
     await mockApi(
       page,
       makeZone({ mean_temperature_c: null, engine_setpoint_c: null }),
     );
     await gotoZonenTab(page);
 
-    await expect(page.getByTestId("zone-card-201-mean-temp")).toContainText("—");
+    // 15.12.2026: **Halbgeviertstrich** (–), nicht Geviertstrich (—).
+    // Die Karte setzte ihren Platzhalter selbst; seit der Umstellung auf
+    // ``formatTemperature`` nimmt sie dessen Strich -- denselben, den
+    // jede andere Temperaturanzeige im Haus schon benutzt hat. Die
+    // Aussage des Tests ist unveraendert: ein fehlender Wert ist ein
+    // Strich und keine 0,0.
+    await expect(page.getByTestId("zone-card-201-mean-temp")).toContainText("–");
     await expect(page.getByTestId("zone-card-201-effective-setpoint")).toContainText(
-      "—",
+      "–",
     );
-    // Sicherheits-Check: kein "0.0 °C", das waere R2-Verstoss.
+    // Sicherheits-Check: kein "0,0 °C", das waere R2-Verstoss.
+    //
+    // **Auch hier das Komma**, und das ist kein Schoenheitsfehler: haette
+    // die Karte den Fehler, stuende seit dem 15.12.2026 "0,0 °C" dort und
+    // nicht "0.0 °C". Eine Zusicherung auf die alte Schreibweise koennte
+    // gar nicht mehr fehlschlagen -- sie saehe gruen aus und pruefte
+    // nichts (Paragraph 5.55).
     await expect(page.getByTestId("zone-card-201-mean-temp")).not.toContainText(
-      "0.0 °C",
+      "0,0 °C",
     );
   });
 });

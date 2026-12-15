@@ -48,7 +48,7 @@ import { Button } from "@/components/ui/button";
 import { useOccupanciesFenster } from "@/lib/api/hooks-occupancies";
 import { useRoomHistory } from "@/lib/api/hooks-rooms";
 import type { Occupancy, RoomHistory, RoomHistoryRange } from "@/lib/api/types";
-import { HOTEL_TIMEZONE } from "@/lib/format";
+import { HOTEL_TIMEZONE, formatTemperature } from "@/lib/format";
 
 /**
  * Bis zu vier Zonen je Zimmer (Schlafzimmer, Bad, Wohnen, Flur). Die
@@ -275,7 +275,7 @@ function Diagramm({
             }}
             labelStyle={{ color: "var(--color-text-primary)", fontWeight: 500 }}
             labelFormatter={(ms) => VOLL_MIT_ZONE.format(new Date(Number(ms)))}
-            formatter={(wert) => `${Number(wert).toFixed(1)} °C`}
+            formatter={(wert) => formatTemperature(Number(wert))}
           />
           <Legend wrapperStyle={{ fontSize: 12, color: "var(--color-text-secondary)" }} />
 
