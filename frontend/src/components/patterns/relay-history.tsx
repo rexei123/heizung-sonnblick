@@ -58,7 +58,7 @@ import {
   type RelaisBereich,
   type RelaisVerlauf,
 } from "@/lib/api/relais-verlauf";
-import { formatCalendarDate } from "@/lib/format";
+import { formatCalendarDate, formatDezimal, formatTemperature } from "@/lib/format";
 
 interface Punkt {
   label: string;
@@ -93,7 +93,7 @@ function formatAnteil(prozent: number | null): string {
 }
 
 function formatGrad(wert: number | null): string {
-  return wert === null ? "–" : `${wert.toFixed(1)} °C`;
+  return formatTemperature(wert);
 }
 
 /**
@@ -439,7 +439,13 @@ function Tagestabelle({ daten }: { daten: RelaisVerlauf }) {
                 {t.ist_min !== null && t.ist_max !== null ? (
                   <span className="text-text-tertiary">
                     {" "}
-                    ({t.ist_min.toFixed(1)}–{t.ist_max.toFixed(1)})
+                    {/* Der Bereich traegt **keine** Einheit -- sie steht
+                        schon am Mittelwert davor. Deshalb
+                        ``formatDezimal`` und nicht ``formatTemperature``:
+                        "(20,0 °C-21,5 °C)" waere die Einheit dreimal in
+                        einer Zelle. Das Komma braucht die Zeile trotzdem,
+                        sonst stuenden Punkt und Komma nebeneinander. */}
+                    ({formatDezimal(t.ist_min, 1)}–{formatDezimal(t.ist_max, 1)})
                   </span>
                 ) : null}
               </td>

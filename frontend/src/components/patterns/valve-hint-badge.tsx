@@ -51,6 +51,7 @@
  */
 
 import type { ValveReferenz, ValveState } from "@/lib/api/types";
+import { formatTemperature } from "@/lib/format";
 
 type Variant = "compact" | "detailed";
 
@@ -215,7 +216,7 @@ function formatDelta(k: unknown): string | null {
  */
 function formatMedian(c: unknown): string | null {
   if (typeof c !== "number" || !Number.isFinite(c)) return null;
-  return `${c.toFixed(1).replace(".", ",")} °C`;
+  return formatTemperature(c);
 }
 
 /** „100 % offen" — total wie `formatDelta`, aus demselben Grund. */
