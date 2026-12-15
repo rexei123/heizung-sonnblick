@@ -72,7 +72,14 @@ from heizung.schemas.analyse import (
     WetterstandRead,
     WettertagRead,
 )
-from heizung.services import geosphere, hausanalyse, ventile, vergleich, wetter
+from heizung.services import (
+    geosphere,
+    hausanalyse,
+    ventile,
+    ventilwerte,
+    vergleich,
+    wetter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -449,6 +456,15 @@ async def lies_ventile_api(
             for z in ventile.zu_warm(zeilen, schwelle_pct=schwelle)
         ],
         zu_warm_ursachen=list(ventile.ZU_WARM_URSACHEN),
+        # Eine zweite, kleine Abfrage und keine Spalte in der ersten:
+        # ``lies_ventile`` gruppiert ueber Geraete **mit** gueltigen
+        # Werten und kann die ohne gar nicht sehen — sie fallen in ihrer
+        # ``WHERE``-Klausel heraus. Ein ``count`` in derselben Abfrage
+        # muesste den Filter also wieder aufmachen und am Ende doppelt
+        # gruppieren.
+        geraete_ohne_ventilwerte=await ventilwerte.zaehle_ohne_gueltige_ventilwerte(
+            session, ab=ab, bis=bis
+        ),
     )
 
 

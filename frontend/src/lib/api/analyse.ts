@@ -341,6 +341,15 @@ export const ventileSchema = z.object({
   zu_warm: z.array(ventilzeileSchema),
   /** Alle vier Ursachen — eine Liste und keine Vermutung. */
   zu_warm_ursachen: z.array(z.string()),
+  /**
+   * Wie viele Thermostate im Zeitraum **keinen einzigen** gültigen
+   * Ventilwert hatten (15.12.2026). `0` heißt „kein Hinweis".
+   *
+   * Steht hier, weil Zod unbekannte Felder **wegwirft** (§5.64): ein neues
+   * Feld, das im Backend steht und hier fehlt, kommt in der Oberfläche
+   * nicht an — und zwar ohne Fehlermeldung.
+   */
+  geraete_ohne_ventilwerte: z.number(),
 });
 
 export type Vergleich = z.infer<typeof vergleichSchema>;

@@ -90,6 +90,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from heizung.config import get_settings
 from heizung.models.enums import Orientation
 from heizung.services import uebersteuerungen
+from heizung.services.ventilwerte import ventilwert_gueltig
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +179,20 @@ _WERTE_SQL = """
                r.id AS room_id,
                sr.temperature,
                sr.setpoint,
-               sr.valve_position
+               -- 15.12.2026: ein Ventilwert **ohne Gegenstand** wird hier
+               -- zu ``NULL`` und nicht weiter unten weggefiltert. Damit
+               -- erbt ihn jede Stufe darunter richtig: ``ventil_je_zimmer``
+               -- filtert ohnehin ``IS NOT NULL``, und ``sum()`` uebergeht
+               -- ``NULL`` von selbst. Zwei Verbraucher, eine Entscheidung
+               -- — wer die Bedingung stattdessen zweimal hinschreibt,
+               -- vergisst sie beim naechsten dritten Verbraucher.
+               --
+               -- **Die Temperatur bleibt unangetastet.** Ein Thermostat
+               -- ohne Rueckplatte misst weiter richtig; nur seine
+               -- Ventilstellung sagt nichts. Die Bedingung in die
+               -- ``WHERE``-Klausel zu haengen, haette auch die Innen-
+               -- temperatur des Zimmers aus dem Vergleich genommen.
+               CASE WHEN {gueltig} THEN sr.valve_position END AS valve_position
         FROM sensor_reading sr
         JOIN device d ON d.id = sr.device_id
         JOIN heating_zone hz ON hz.id = d.heating_zone_id
@@ -292,7 +306,7 @@ async def lies_vergleich(
         zeile.gruppe: zeile
         for zeile in (
             await session.execute(
-                text(_WERTE_SQL.format(gruppe=spalte)),  # noqa: S608 — Spalte aus _GRUPPENSPALTE
+                text(_WERTE_SQL.format(gruppe=spalte, gueltig=ventilwert_gueltig("sr"))),  # noqa: S608 — Spalte aus _GRUPPENSPALTE, Bedingung aus ventilwerte
                 {"ab": ab, "bis": bis, "toleranz": settings.komfort_toleranz_k},
             )
         ).all()

@@ -155,6 +155,9 @@ const VENTILE = {
   zu_warm_delta_k: "1.0",
   am_limit: [ZEILE_SOLL_VERFEHLT, ZEILE_OHNE_LIMIT],
   zu_warm: [ZEILE_ZU_WARM],
+  // 15.12.2026: Pflichtfeld. Ohne diese Zeile wirft Zod beim Prüfen,
+  // und der Reiter zeigt statt der Listen die Fehlermeldung.
+  geraete_ohne_ventilwerte: 0,
   zu_warm_ursachen: [
     "Sonne",
     "Nachbarwärme",

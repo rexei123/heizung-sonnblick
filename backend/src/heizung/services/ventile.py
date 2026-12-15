@@ -78,6 +78,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from heizung.config import get_settings
+from heizung.services.ventilwerte import ventilwert_gueltig
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +124,10 @@ class Ventilzeile:
     zu_warm_delta_k: Decimal | None
 
 
-_SQL = text("""
+#: Die Gueltigkeits-Bedingung fuer den Alias ``sr``, einmal ausgerechnet.
+gueltig = ventilwert_gueltig("sr")
+
+_SQL = text(f"""
     WITH zeilen AS (
         SELECT d.id AS device_id,
                d.dev_eui,
@@ -151,6 +155,12 @@ _SQL = text("""
           AND d.kind = 'thermostat'
           AND d.retired_at IS NULL
           AND sr.valve_position IS NOT NULL
+          -- 15.12.2026: und der Wert muss **gelten**. Ein Thermostat ohne
+          -- Rueckplatte meldet weiter eine Ventilstellung, meistens 0 =
+          -- „ganz offen"; ohne diese Zeile stuenden sieben abgefallene
+          -- Geraete vom Hauscheck 15.12. ganz oben in „Am Limit".
+          -- Begruendung und die Falle mit ``NULL``: ``services/ventilwerte.py``.
+          AND {gueltig}
     )
     SELECT device_id,
            max(dev_eui) AS dev_eui,

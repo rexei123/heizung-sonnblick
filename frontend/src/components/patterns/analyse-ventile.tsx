@@ -34,6 +34,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { AnalyseFehler, AnalyseSkelett } from "@/components/patterns/analyse-zustand";
+import { InfoHinweis } from "@/components/patterns/info-hinweis";
 import {
   fetchVentile,
   type AnalyseBereich,
@@ -94,6 +95,53 @@ function sortiere(
   });
 }
 
+/**
+ * „N Geräte ohne gültige Ventilwerte im Zeitraum" (15.12.2026).
+ *
+ * **Warum das überhaupt dasteht.** Seit dem 15.12.2026 zählt ein
+ * Ventilwert nur noch, wenn die Meldung, aus der er stammt, eine
+ * Rückplatte hatte, das Gerät eingemessen war und der Motor gegen etwas
+ * gedrückt hat. Das ist die richtige Rechnung — aber es macht die Listen
+ * darunter **kürzer**, ohne zu sagen warum. Ein Betreiber, der gestern
+ * sieben Zimmer in „Am Limit" sah und heute keines, muss erfahren, dass
+ * die Zimmer nicht repariert sind, sondern aus der Rechnung gefallen.
+ *
+ * **Warum nicht rot und nicht als Warnung.** Es ist kein Fehler dieser
+ * Seite, und der Befund selbst steht schon auf der Geräte-Seite — dort
+ * mit Pille, Zimmer und Grund. Hier genügt der Hinweis, dass die Zahlen
+ * darunter diese Geräte nicht enthalten, plus der Weg dorthin.
+ *
+ * Bei `0` steht nichts. Das gilt für ein vollständiges Haus ebenso wie
+ * für einen leeren Zeitraum: in beiden Fällen fehlt nichts, was jemand
+ * suchen müsste.
+ */
+function OhneGueltigeWerte({ anzahl }: { anzahl: number }) {
+  if (anzahl === 0) return null;
+  return (
+    <p
+      className="text-text-secondary mt-4 text-sm"
+      data-testid="analyse-ventile-ohne-werte"
+    >
+      {anzahl === 1
+        ? "1 Gerät ohne gültige Ventilwerte im Zeitraum."
+        : `${anzahl} Geräte ohne gültige Ventilwerte im Zeitraum.`}{" "}
+      <InfoHinweis
+        beschriftung="Warum ein Ventilwert nicht gilt"
+        testId="analyse-ventile-ohne-werte-info"
+      >
+        Ein Thermostat meldet seine Ventilstellung auch dann, wenn der Motor
+        nichts bewegt hat: wenn es nicht mehr an der Rückplatte hängt, wenn es
+        nie eingemessen wurde, oder wenn der Motor ins Leere läuft. Die Zahl ist
+        dann nicht falsch, sondern ohne Gegenstand — ein Ventil, von dem das
+        Thermostat abgefallen ist, ist weder offen noch zu. Solche Werte zählen
+        in diesem Reiter nirgends mit: nicht in den Listen hier, nicht im
+        Heizbedarf, nicht im Vergleich und in keiner Auffälligkeit mit
+        Ventilbezug. Welches Gerät betroffen ist und warum, steht unter Geräte.
+      </InfoHinweis>
+    </p>
+  );
+}
+
 export function AnalyseVentile({ bereich }: { bereich: AnalyseBereich }) {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["analyse", "ventile", bereich],
@@ -121,6 +169,7 @@ export function AnalyseVentile({ bereich }: { bereich: AnalyseBereich }) {
         />
       ) : (
         <>
+          <OhneGueltigeWerte anzahl={data.geraete_ohne_ventilwerte} />
           <AmLimit daten={data} />
           <ZuWarm daten={data} />
           <p className="text-text-tertiary mt-6 text-xs">

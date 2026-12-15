@@ -57,6 +57,7 @@ from heizung.models.global_config import GlobalConfig
 from heizung.models.rule_config import RuleConfig
 from heizung.services import battery_health, hausanalyse, relais_verlauf, uebersteuerungen, wetter
 from heizung.services import ventile as ventile_dienst
+from heizung.services.ventilwerte import ventilwert_gueltig
 from heizung.services.vergleich import HIMMELSRICHTUNG_GRUPPE
 from heizung.uhrzeit import ist_in_nachtfenster
 
@@ -326,7 +327,10 @@ _ZIMMER_SQL = text("""
 # Die Belegung je **Messwert** und nicht je Stunde: eine Stunde, in die
 # ein Check-in faellt, ist halb belegt, und „belegt" ist der Nenner der
 # meisten Regeln.
-_STUNDEN_SQL = text("""
+#: Die Gueltigkeits-Bedingung fuer den Alias ``sr``, einmal ausgerechnet.
+gueltig = ventilwert_gueltig("sr")
+
+_STUNDEN_SQL = text(f"""
     SELECT time_bucket(INTERVAL '1 hour', sr.time, :tz) AS stunde,
            r.id AS room_id,
            count(*) AS messwerte,
@@ -342,7 +346,15 @@ _STUNDEN_SQL = text("""
            ) AS messwerte_belegt,
            avg(sr.temperature) AS ist,
            avg(sr.setpoint) AS soll,
-           avg(sr.valve_position) AS ventil
+           -- 15.12.2026: ``FILTER`` und nicht ``WHERE``. Ein Thermostat
+           -- ohne Rueckplatte misst die Raumtemperatur weiter richtig —
+           -- nur seine Ventilstellung sagt nichts. Die Bedingung in die
+           -- ``WHERE``-Klausel zu haengen, haette ``ist`` und ``soll``
+           -- derselben Stunde gleich mit verworfen, und damit saehen die
+           -- Regeln ohne Ventilbezug ploetzlich weniger Daten.
+           -- ``services/ventilwerte.py`` sagt, warum ``NULL`` dabei kein
+           -- Befund ist.
+           avg(sr.valve_position) FILTER (WHERE {gueltig}) AS ventil
     FROM sensor_reading sr
     JOIN device d ON d.id = sr.device_id
     JOIN heating_zone hz ON hz.id = d.heating_zone_id
@@ -354,13 +366,14 @@ _STUNDEN_SQL = text("""
     ORDER BY 2, 1
 """)
 
-_GERAETESTUNDEN_SQL = text("""
+_GERAETESTUNDEN_SQL = text(f"""
     SELECT time_bucket(INTERVAL '1 hour', sr.time, :tz) AS stunde,
            sr.device_id,
            r.id AS room_id,
            hz.id AS zone_id,
            count(*) AS messwerte,
-           avg(sr.valve_position) AS ventil,
+           -- Siehe oben: ``FILTER`` je Spalte, nicht ``WHERE`` je Zeile.
+           avg(sr.valve_position) FILTER (WHERE {gueltig}) AS ventil,
            avg(sr.setpoint) AS soll
     FROM sensor_reading sr
     JOIN device d ON d.id = sr.device_id
