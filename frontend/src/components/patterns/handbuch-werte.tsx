@@ -21,6 +21,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { fetchWirksamkeit, QUELLE_LABEL } from "@/lib/api/raumtyp-wirksamkeit";
 import { ruleConfigsApi } from "@/lib/api/rule-configs";
+import { formatTemperature } from "@/lib/format";
 
 const FELD_NAME: Record<string, string> = {
   default_t_occupied: "Belegt",
@@ -39,7 +40,7 @@ function zahl(v: string | null): string {
   const n = Number.parseFloat(v);
   return Number.isNaN(n)
     ? v
-    : `${n.toLocaleString("de-AT", { minimumFractionDigits: 1 })} °C`;
+    : formatTemperature(n);
 }
 
 export function LebendeWerte() {
@@ -138,13 +139,13 @@ export function LebendeWerte() {
                   <tr key={`${typ.room_type_id}-${f.feld}`}>
                     <td className="py-1">{typ.name}</td>
                     <td className="py-1">{FELD_NAME[f.feld] ?? f.feld}</td>
-                    <td className="py-1 text-right tabular-nums">{f.angezeigt.toFixed(1)} °C</td>
+                    <td className="py-1 text-right tabular-nums">{formatTemperature(f.angezeigt)}</td>
                     <td
                       className={`py-1 text-right tabular-nums ${
                         f.wirksam !== f.angezeigt ? "text-warning font-medium" : ""
                       }`}
                     >
-                      {f.wirksam === null ? "—" : `${f.wirksam.toFixed(1)} °C`}
+                      {formatTemperature(f.wirksam)}
                     </td>
                     <td className="text-text-tertiary py-1 pl-3 text-xs">
                       {QUELLE_LABEL[f.quelle] ?? f.quelle}

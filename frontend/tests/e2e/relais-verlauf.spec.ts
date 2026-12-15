@@ -247,9 +247,12 @@ test.describe("Relais-Verlauf", () => {
 
     const tabelle = page.getByTestId("relay-history-tabelle");
     await expect(tabelle).toContainText("16.11.2026");
-    await expect(tabelle).toContainText("20.8 °C");
-    await expect(tabelle).toContainText("(20.0–21.5)");
-    await expect(tabelle).toContainText("23.0 °C");
+    // 15.12.2026: Komma statt Punkt, in der Zelle **und** im Bereich
+    // dahinter. Der Bereich traegt weiter keine Einheit -- sie steht am
+    // Mittelwert davor, und dreimal "°C" in einer Zelle liest niemand.
+    await expect(tabelle).toContainText("20,8 °C");
+    await expect(tabelle).toContainText("(20,0–21,5)");
+    await expect(tabelle).toContainText("23,0 °C");
   });
 
   test("die Gehäusetemperatur steht zweimal da — gesamt und nur eingeschaltet", async ({
