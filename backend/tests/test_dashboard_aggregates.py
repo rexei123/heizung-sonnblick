@@ -476,3 +476,40 @@ async def test_count_battery_low_ist_deckungsgleich_mit_dem_badge(
     erwartet = sum(1 for st in stufen if st in ("warn", "kritisch"))
     assert erwartet == 2
     assert await agg.count_battery_low(db_session) - base == erwartet
+
+
+async def test_befehlsantwort_ohne_temperatur_verdeckt_den_messwert_nicht(
+    db_session: AsyncSession,
+) -> None:
+    """Die Zeile einer Befehlsantwort darf das juengste Reading nicht ersetzen.
+
+    **Der Fall, der das noetig macht** (11.12.2026): ``0x18`` fragt den
+    Betriebsmodus ab. Die Antwort traegt weder Temperatur noch Ventil, der
+    Subscriber legt dafuer trotzdem eine ``sensor_reading``-Zeile an, weil
+    ``operational_mode_reply`` bewusst nicht in ``REPLY_REPORT_TYPES``
+    steht — nur so kommt die Rohnutzlast in unsere Datenbank.
+
+    Ohne ``temperature IS NOT NULL`` in der Abfrage wird diese Zeile das
+    „juengste Reading" des Geraets, und der Hausmittelwert verliert es bis
+    zum naechsten Keepalive. Bei einer Abfrage an **alle** Thermostate
+    zugleich verliert er fast alle — aus 21,0 Grad wird ``None``, und auf
+    der Kachel steht kein Wert.
+
+    Der Test setzt die Antwort-Zeile deshalb **nach** dem Messwert: sie
+    ist die juengere, und genau das ist der Fehlerfall.
+    """
+    await _purge(db_session)
+    s = uuid.uuid4().hex[:8]
+    room = await _mk_room(db_session, s, RoomStatus.OCCUPIED)
+    zone = await _mk_zone(db_session, room.id, s)
+    now = datetime.now(tz=UTC)
+    d1 = await _mk_device(db_session, f"{s}1", zone_id=zone.id, health_state="healthy")
+
+    await _mk_reading(db_session, d1.id, temperature=Decimal("21.0"), open_window=False, when=now)
+    # Die Antwort auf 0x18: eine Minute spaeter, ohne Temperatur.
+    await _mk_reading(db_session, d1.id, temperature=None, when=now + timedelta(minutes=1))
+
+    avg = await agg.avg_room_temperature(db_session)
+    assert avg == Decimal("21.0"), (
+        f"die temperaturlose Antwort-Zeile hat den Messwert verdeckt; war {avg}"
+    )
