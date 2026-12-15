@@ -68,6 +68,12 @@ from heizung.services.device_service import (
     replace_device,
     retire_device,
 )
+from heizung.services.geraete_fehler import (
+    UNBEURTEILT,
+    Fehlerbefund,
+    fehler_befunde,
+    wird_geprueft,
+)
 from heizung.services.geraetegrenzen import (
     Grenzbefund,
     Grenzen,
@@ -124,6 +130,7 @@ async def _build_device_read(
     device: Device,
     verdict: BatteryVerdict,
     ventil: ValveVerdict,
+    fehler: Fehlerbefund,
     kindersicherung: Sperrmeldung | None,
     gast_sperre: bool,
     grenzen_soll: Grenzen | None,
@@ -223,6 +230,20 @@ async def _build_device_read(
             # demselben Verdict, damit sie nicht auseinanderlaufen.
             "valve_state": ventil.state,
             "valve_delta_k": ventil.delta_k,
+            # 15.12.2026: die Hardware-Fehler und die Zahlen dahinter,
+            # alle aus **einem** Befund -- so koennen Pille und
+            # Hinweistext nicht auseinanderlaufen.
+            #
+            # ``list(...)`` macht aus dem unveraenderlichen Tupel des
+            # Dienstes die Liste, die das Schema fuehrt. Der Dienst gibt
+            # ein Tupel, weil ein Befund nichts ist, woran der Aufrufer
+            # herumschreiben soll.
+            "hardware_fehler": list(fehler.fehler),
+            "hardware_messungen": fehler.messungen,
+            "stunden_ohne_rueckplatte": fehler.ohne_rueckplatte_h,
+            "leerlauf_anteil_pct": fehler.leerlauf_pct,
+            "motor_position": fehler.motor_position,
+            "motor_range": fehler.motor_range,
             # Sprint 24c: gewollt gegen gemeldet, in einer reinen Funktion.
             #
             # **Sprint 23 T4-B: der gewollte Zustand hat zwei Gruende.**
@@ -291,6 +312,20 @@ async def _ventil_fuer(session: AsyncSession, device_id: int) -> ValveVerdict:
     return (await valve_verdicts(session, [device_id]))[device_id]
 
 
+async def _fehler_fuer(session: AsyncSession, device: Device) -> Fehlerbefund:
+    """Hardware-Fehler fuer ein einzelnes Geraet (Einzel-Endpoints).
+
+    Die Auswahl trifft ``wird_geprueft`` und nicht der Dienst: ein Relais,
+    ein Fuehler im Reserve-Pool und ein Geraet, das nur misst, haben keine
+    Rueckplatte und keinen Motor, der ins Leere laufen koennte (Auftrag
+    vom 15.12.2026, Punkt 7). Fuer sie ist ``UNBEURTEILT`` die richtige
+    Antwort -- nicht "keine Fehler", denn geprueft wurde nichts.
+    """
+    if not wird_geprueft(device):
+        return UNBEURTEILT
+    return (await fehler_befunde(session, [device.id]))[device.id]
+
+
 async def _verdict_fuer(session: AsyncSession, device_id: int) -> BatteryVerdict:
     """Batterie-Verdict fuer ein einzelnes Geraet (Einzel-Endpoints).
 
@@ -322,6 +357,7 @@ async def _reload_device_read(session: AsyncSession, device_id: int) -> DeviceRe
         device,
         await _verdict_fuer(session, device_id),
         await _ventil_fuer(session, device_id),
+        await _fehler_fuer(session, device),
         await child_lock_verdict(session, device_id),
         (await gast_sperren_je_geraet(session, [device_id]))[device_id],
         grenzen_soll,
@@ -415,12 +451,20 @@ async def list_devices(
     # ebenfalls gehoben. Eine Abfrage je Zeile waere bei 104 Geraeten der
     # sechste N+1-Pfad fuer eine Spalte (Paragraph 5.73).
     gast_sperren = await gast_sperren_je_geraet(session, ids)
+    # 15.12.2026: die Hardware-Fehler, ebenfalls in **einer** Abfrage vor
+    # der Schleife (Auftrag Punkt 9 -- die Seite darf nicht langsamer
+    # werden, Lehre aus #465). Gefragt wird nur fuer die Geraete, die
+    # diese Pruefungen bekommen (Punkt 7): ein Relais hat keine
+    # Rueckplatte, ein Pool-Geraet keinen Heizkoerper. Fuer die uebrigen
+    # steht ``UNBEURTEILT`` -- "nicht geprueft" und nicht "in Ordnung".
+    fehler = await fehler_befunde(session, [d.id for d in devices if wird_geprueft(d)])
     return [
         await _build_device_read(
             session,
             d,
             verdicts[d.id],
             ventile[d.id],
+            fehler.get(d.id, UNBEURTEILT),
             sperren[d.id],
             gast_sperren[d.id],
             soll_je_zone.get(d.heating_zone_id) if d.heating_zone_id is not None else None,
@@ -536,6 +580,13 @@ async def list_pool_devices(
             d,
             verdicts[d.id],
             ventile[d.id],
+            # 15.12.2026: **keine** Abfrage, und das ist die Aussage, nicht
+            # eine Abkuerzung. Ein Pool-Geraet hat keine Zone, faellt also
+            # durch ``wird_geprueft`` -- jede Abfrage haette hier
+            # ausnahmslos ``UNBEURTEILT`` ergeben. Ein Pool-Geraet **mit**
+            # Zone waere ein Datenfehler; der faellt eine Zeile weiter
+            # unten bei der Gast-Sperre auf, die genau darauf prueft.
+            UNBEURTEILT,
             sperren[d.id],
             gast_sperren[d.id],
             None,
@@ -569,6 +620,7 @@ async def get_device(
         device,
         await _verdict_fuer(session, device_id),
         await _ventil_fuer(session, device_id),
+        await _fehler_fuer(session, device),
         await child_lock_verdict(session, device_id),
         (await gast_sperren_je_geraet(session, [device_id]))[device_id],
         grenzen_soll,

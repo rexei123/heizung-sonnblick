@@ -7,6 +7,7 @@ import { Suspense, useState, type KeyboardEvent } from "react";
 
 import { BatteryBadge } from "@/components/patterns/battery-badge";
 import { HardwareStatusBadge } from "@/components/patterns/hardware-status-badge";
+import { HardwareFehlerBadge } from "@/components/patterns/hardware-fehler-badge";
 import { ValveHintBadge } from "@/components/patterns/valve-hint-badge";
 import { ZoneHealthBadge } from "@/components/patterns/zone-health-badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ type SortMode = "status" | "label";
  * | `nicht-online` | „Geräte online" | zugeordnet **und** nicht `healthy`/`degraded` |
  * | `batterie` | „Schwache Batterie" | `battery_state` `warn` oder `kritisch` |
  * | `zu-warm` | „Zimmer zu warm" | `valve_state === "zimmer_zu_warm"` |
- * | `ventil` | „Ventil prüfen" | `ventil_klemmt_zu` **oder** `ventil_schliesst_nicht` |
+ * | `ventil` | „Ventil prüfen" | `valve_state === "ventil_klemmt_zu"` **oder** mindestens ein `hardware_fehler` |
  * | `lager` | (die Zeile an der Kachel) | keine Heizzone |
  */
 type Zeige =
@@ -101,8 +102,17 @@ const FILTER: FilterEintrag[] = [
   {
     wert: "ventil",
     label: "Ventil prüfen",
+    // 15.12.2026: der Filter zählt zwei Quellen — das 2-h-Urteil über die
+    // Wirkung im Zimmer und die 24-h-Befunde am Gerät. Ein Gerät mit
+    // mehreren Fehlern erscheint trotzdem einmal: `filter` liefert jede
+    // Zeile höchstens einmal, und genau deshalb steht hier ein Prädikat
+    // und keine Summe (die Kachel daneben braucht dafür eine Menge).
+    //
+    // `hardware_fehler` kommt aus fremden Daten: ein Mock ohne das Feld
+    // liefert `undefined`, und `.length` darauf nähme die Liste mit.
     passt: (d) =>
-      d.valve_state === "ventil_klemmt_zu" || d.valve_state === "ventil_schliesst_nicht",
+      d.valve_state === "ventil_klemmt_zu" ||
+      (Array.isArray(d.hardware_fehler) && d.hardware_fehler.length > 0),
   },
   {
     // Sprint 25 T3: die Kachel „Befehle nicht angenommen" verweist hierher.
@@ -112,7 +122,11 @@ const FILTER: FilterEintrag[] = [
     label: "Befehle nicht angenommen",
     passt: (d) => d.abgleich_erschoepft_seit !== null,
   },
-  { wert: "lager", label: "Im Lager", passt: (d) => d.heating_zone_id === null },
+  {
+    wert: "lager",
+    label: "Im Lager",
+    passt: (d) => d.heating_zone_id === null,
+  },
 ];
 
 const SORTIERUNG: { wert: SortMode; label: string }[] = [
@@ -137,8 +151,10 @@ function toMessage(e: unknown): string {
  *   health_state silent               -> 4  (meldet sich nicht — Tausch-Ausloeser)
  *   valve_state zimmer_zu_warm        -> 5  (einziger Melder fuer ein
  *                                            abgefallenes Geraet, AE-74)
- *   valve_state ventil_schliesst_nicht-> 5  (dieselbe Wirkung: Energie
- *                                            laeuft gegen das Fenster)
+ *   hardware_fehler nicht leer        -> 5  (15.12.2026: jeder der vier
+ *                                            Befunde, ungestaffelt — ein
+ *                                            Geraet ohne Rueckplatte regelt
+ *                                            gar nicht)
  *   valve_state ventil_klemmt_zu      -> 3  ("Ventil pruefen")
  *   battery_state kritisch            -> 2  (Spannung niedrig — Information)
  *   battery_state warn                -> 1  (Information)
@@ -263,7 +279,14 @@ function statusScore(d: Device): number {
   // 20e-c: beide Hinweise derselben Wirkung teilen den Rang. Gleichstand
   // loest die alphabetische Zweitsortierung, und das ist richtig — welcher
   // der beiden zuerst steht, ist keine Betriebsentscheidung.
-  if (d.valve_state === "zimmer_zu_warm" || d.valve_state === "ventil_schliesst_nicht")
+  //
+  // 15.12.2026: die Hardware-Befunde teilen diesen Rang mit, und zwar
+  // **alle** — nicht gestaffelt nach Sorte. Ein Gerät ohne Rückplatte
+  // regelt gar nicht; dass es daneben auch nicht eingemessen ist, macht
+  // den Gang zum Heizkörper nicht dringlicher. Eine Staffelung hätte eine
+  // Betriebsentscheidung behauptet, die niemand getroffen hat (S6).
+  const hardware = Array.isArray(d.hardware_fehler) ? d.hardware_fehler : [];
+  if (d.valve_state === "zimmer_zu_warm" || hardware.length > 0)
     ventil = RANG_ZIMMER_ZU_WARM;
   else if (d.valve_state === "ventil_klemmt_zu") ventil = 3;
 
@@ -273,7 +296,8 @@ function statusScore(d: Device): number {
 
   let health = 0;
   if (d.health_state === "silent") health = 4;
-  else if (d.health_state === "degraded" || d.health_state === "suspicious") health = 1;
+  else if (d.health_state === "degraded" || d.health_state === "suspicious")
+    health = 1;
 
   return Math.max(ventil, battery, health);
 }
@@ -309,7 +333,11 @@ function DevicesPageInner() {
   const zeige: Zeige =
     FILTER.find((f) => f.wert === params?.get("zeige"))?.wert ?? "alle";
 
-  const setParam = (schluessel: "sort" | "zeige", wert: string, vorgabe: string) => {
+  const setParam = (
+    schluessel: "sort" | "zeige",
+    wert: string,
+    vorgabe: string,
+  ) => {
     const usp = new URLSearchParams(params?.toString() ?? "");
     if (wert === vorgabe) usp.delete(schluessel);
     else usp.set(schluessel, wert);
@@ -332,7 +360,9 @@ function DevicesPageInner() {
     if (!data) return [];
     const copy = [...gefiltert];
     if (sort === "label") {
-      copy.sort((a, b) => (a.label ?? a.dev_eui).localeCompare(b.label ?? b.dev_eui));
+      copy.sort((a, b) =>
+        (a.label ?? a.dev_eui).localeCompare(b.label ?? b.dev_eui),
+      );
     } else {
       copy.sort((a, b) => {
         const diff = statusScore(b) - statusScore(a);
@@ -419,7 +449,9 @@ function DevicesPageInner() {
           role="alert"
           className="p-4 rounded-md bg-danger-soft text-danger border border-danger/20"
         >
-          <p className="font-medium">Geräteliste konnte nicht geladen werden.</p>
+          <p className="font-medium">
+            Geräteliste konnte nicht geladen werden.
+          </p>
           <p className="text-sm mt-1 opacity-80">
             Bitte später erneut versuchen oder Verbindung zur API prüfen.
           </p>
@@ -431,7 +463,11 @@ function DevicesPageInner() {
       {/* Sprint 21 A3: eine leere **Auswahl** ist etwas anderes als eine
           leere Datenbank. Der Unterschied gehoert hin, sonst liest sich
           "keine Geraete" als Ausfall. */}
-      {!isLoading && !error && data && data.length > 0 && sorted.length === 0 ? (
+      {!isLoading &&
+      !error &&
+      data &&
+      data.length > 0 &&
+      sorted.length === 0 ? (
         <div className="bg-surface rounded-lg border border-border p-6 text-center">
           <p className="text-sm text-text-secondary">
             Kein Gerät in dieser Auswahl — das ist die gute Nachricht.
@@ -498,7 +534,19 @@ function DeviceRow({ device: d }: { device: Device }) {
         <HardwareStatusBadge
           deviceId={d.id}
           isPool={d.heating_zone_id === null}
-          rolle={d.kind === "relay" ? "relais" : d.measure_only ? "fuehler" : "thermostat"}
+          rolle={
+            d.kind === "relay"
+              ? "relais"
+              : d.measure_only
+                ? "fuehler"
+                : "thermostat"
+          }
+          stundenOhneRueckplatte={
+            Array.isArray(d.hardware_fehler) &&
+            d.hardware_fehler.includes("nicht_montiert")
+              ? d.stunden_ohne_rueckplatte
+              : null
+          }
           variant="detailed"
         />
         {/*
@@ -521,7 +569,19 @@ function DeviceRow({ device: d }: { device: Device }) {
           valveReferenz={d.valve_referenz}
           valveReferenzMedianC={d.valve_referenz_median_c}
           valveReferenzDeltaK={d.valve_referenz_delta_k}
-          valvePositionPct={d.latest_reading?.valve_position ?? null}
+        />
+        {/*
+          15.12.2026: die Hardware-Befunde in derselben Zelle, unter dem
+          Ventil-Hinweis. Beide beantworten die Frage „muss jemand an
+          diesen Heizkörper" — und wer die Liste überfliegt, soll sie an
+          einer Stelle beantwortet bekommen, nicht an zweien.
+        */}
+        <HardwareFehlerBadge
+          fehler={d.hardware_fehler}
+          stundenOhneRueckplatte={d.stunden_ohne_rueckplatte}
+          leerlaufAnteilPct={d.leerlauf_anteil_pct}
+          motorPosition={d.motor_position}
+          motorRange={d.motor_range}
         />
       </td>
       <td className="px-4 py-3" data-testid="device-battery-cell">
@@ -536,9 +596,15 @@ function DeviceRow({ device: d }: { device: Device }) {
       </td>
       <td className="px-4 py-3" data-testid="device-zone-cell">
         {d.heating_zone ? (
-          <ZoneHealthBadge healthState={d.heating_zone.health_state} variant="compact" />
+          <ZoneHealthBadge
+            healthState={d.heating_zone.health_state}
+            variant="compact"
+          />
         ) : (
-          <span className="text-text-tertiary" aria-label="Keine Zone zugeordnet">
+          <span
+            className="text-text-tertiary"
+            aria-label="Keine Zone zugeordnet"
+          >
             —
           </span>
         )}
@@ -554,14 +620,22 @@ function DeviceRow({ device: d }: { device: Device }) {
 function ZuordnungCell({ device: d }: { device: Device }) {
   if (!d.heating_zone) {
     return (
-      <span data-testid="device-zuordnung" className="text-sm text-text-tertiary italic">
+      <span
+        data-testid="device-zuordnung"
+        className="text-sm text-text-tertiary italic"
+      >
         — Reserve-Pool
       </span>
     );
   }
   return (
-    <span data-testid="device-zuordnung" className="text-sm text-text-secondary">
-      <span className="text-text-primary font-medium">{d.heating_zone.room.number}</span>
+    <span
+      data-testid="device-zuordnung"
+      className="text-sm text-text-secondary"
+    >
+      <span className="text-text-primary font-medium">
+        {d.heating_zone.room.number}
+      </span>
       {" · "}
       {d.heating_zone.name}
     </span>
@@ -675,20 +749,24 @@ function LabelCell({ device: d }: { device: Device }) {
           (`api/v1/devices.py:370`). Der Name bleibt lesbar und verlinkt,
           nur der Stift verschwindet. */}
       {!darfAendern ? null : (
-      <button
-        type="button"
-        onClick={() => {
-          setDraft(d.label ?? "");
-          setEditing(true);
-        }}
-        className="text-text-tertiary hover:text-primary"
-        aria-label="Bezeichnung bearbeiten"
-        title="Bezeichnung bearbeiten"
-      >
-        <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 16 }}>
-          edit
-        </span>
-      </button>
+        <button
+          type="button"
+          onClick={() => {
+            setDraft(d.label ?? "");
+            setEditing(true);
+          }}
+          className="text-text-tertiary hover:text-primary"
+          aria-label="Bezeichnung bearbeiten"
+          title="Bezeichnung bearbeiten"
+        >
+          <span
+            className="material-symbols-outlined"
+            aria-hidden
+            style={{ fontSize: 16 }}
+          >
+            edit
+          </span>
+        </button>
       )}
     </div>
   );
@@ -724,11 +802,13 @@ function EmptyState() {
       >
         thermostat
       </span>
-      <h2 className="mt-3 text-lg font-medium text-text-primary">Noch keine Geräte</h2>
+      <h2 className="mt-3 text-lg font-medium text-text-primary">
+        Noch keine Geräte
+      </h2>
       <p className="mt-1 text-sm text-text-secondary max-w-md mx-auto">
-        Im System sind noch keine LoRaWAN-Geräte gepairt. Über „Gerät hinzufügen"
-        oben rechts ein neues Gerät anlegen oder die RUNBOOK-Pairing-Anleitung
-        (§10) befolgen.
+        Im System sind noch keine LoRaWAN-Geräte gepairt. Über „Gerät
+        hinzufügen" oben rechts ein neues Gerät anlegen oder die
+        RUNBOOK-Pairing-Anleitung (§10) befolgen.
       </p>
       <div className="mt-4">
         <Button asChild variant="add" icon="add">

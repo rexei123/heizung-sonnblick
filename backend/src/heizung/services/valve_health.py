@@ -68,6 +68,38 @@ B-20c-4 ist genau dieser Fall.
 **Kein Mailversand.** Gate-Entscheidung, und sie ist richtig: ein Hinweis in
 der Oberflaeche, der manchmal zu viel zeigt, kostet einen Blick; eine Mail,
 die manchmal zu viel zeigt, kostet die Glaubwuerdigkeit aller Mails (§5.79).
+
+**Was am 15.12.2026 hier weggegangen ist: Regel 3c.**
+
+Sie hiess "Ventil schliesst nicht" und lautete: ``valve_position >= 80`` in
+jedem Messwert des 2-h-Fensters **und** ``temperature >= setpoint + 2 K``.
+Sie steht jetzt in ``services/geraete_fehler.py``, auf einem 24-h-Fenster
+und auf der **Motorstellung** statt auf der Ventiloeffnung.
+
+**Warum sie gehen musste.** 3c hat aus ``valve_position`` geschlossen, und
+dieser Wert ist eine Ableitung: der Codec rechnet
+``1 - motor_position / motor_range``. Ist ``motor_range`` gleich 0 — und
+das ist bei einem Geraet ohne Rueckplatte der Normalfall —, setzt der Codec
+die Oeffnung auf 0. Das sieht aus wie "ganz zu" und ist in Wahrheit "keine
+Aussage moeglich". Genau die Geraete, die den Hinweis am noetigsten
+gebraucht haetten, konnten ihn so nie bekommen: am 15.12.2026 trugen sieben
+Geraete ohne Rueckplatte die Oeffnung 0 und galten damit als
+unauffaellig.
+
+Der Hauscheck vom 15.12.2026 hat das sichtbar gemacht: zehn Geraete mit
+Hardware-Schaden, **eines** davon in der Oberflaeche. 3c hat dieses eine
+gefunden — 065, bei dem der Bereich zufaellig gueltig blieb.
+
+**Was dieses Modul dadurch zurueckbekommen hat.** Mit 3c ist die
+Vorrangregel entfallen. Regel 3 und 3b schliessen sich gegenseitig aus —
+ein Zimmer kann nicht gleichzeitig zu kalt und zu warm sein —, 3c und 3b
+konnten beide zutreffen und brauchten deshalb eine ausgesprochene
+Rangfolge. Diese Funktion urteilt seither wieder ohne, so wie bis 20e-c.
+
+**Die Arbeitsteilung, die daraus geworden ist:** dieses Modul fragt nach
+der **Wirkung** im Zimmer (zwei Stunden), ``geraete_fehler`` nach dem
+**Geraet** (24 Stunden). Ein Geraet ohne Rueckplatte ist dort ein Befund,
+auch wenn das Zimmer zufaellig die richtige Temperatur hat.
 """
 
 from __future__ import annotations
@@ -100,10 +132,12 @@ from heizung.models.heating_zone import HeatingZone
 from heizung.models.room import Room
 from heizung.models.sensor_reading import SensorReading
 
+# ``ventil_schliesst_nicht`` stand hier bis zum 15.12.2026 und ist nach
+# ``services/geraete_fehler.py`` gezogen. Der Grund steht im Modul-Docstring
+# unter "Was am 15.12.2026 hier weggegangen ist".
 ValveState = Literal[
     "ok",
     "ventil_klemmt_zu",
-    "ventil_schliesst_nicht",
     "zimmer_zu_warm",
     "unbekannt",
 ]
@@ -161,8 +195,18 @@ class ValveSchwellen:
     rel_delta_k: Decimal
     rel_delta_all_k: Decimal
     ref_min_rooms: int
-    open_min_pct: int
-    not_closing_delta_k: Decimal
+    # ``open_min_pct`` und ``not_closing_delta_k`` standen hier bis zum
+    # 15.12.2026 fuer Regel 3c. Sie sind mit ihr gegangen; die Einstellung
+    # ``VALVE_NOT_CLOSING_DELTA_K`` lebt weiter und wird jetzt von
+    # ``geraete_fehler`` gelesen -- dieselbe Zahl fuer dieselbe Aussage,
+    # nur an der Stelle, die sie noch braucht (Paragraph 5.53).
+    #
+    # ``VALVE_OPEN_MIN_PCT`` hat damit **keinen Leser mehr**. Die
+    # Einstellung bleibt in ``Settings`` stehen, damit eine gesetzte
+    # Umgebungsvariable auf dem Server den Start nicht bricht -- aber sie
+    # traegt dort einen Vermerk, dass sie wirkungslos ist. Ein Schalter
+    # ohne Wirkung, den niemand als solchen ausweist, ist die Falle aus
+    # Paragraph 5.77.
 
 
 def valve_schwellen() -> ValveSchwellen:
@@ -179,8 +223,6 @@ def valve_schwellen() -> ValveSchwellen:
         rel_delta_k=settings.room_rel_delta_k,
         rel_delta_all_k=settings.room_rel_delta_all_k,
         ref_min_rooms=settings.ref_min_rooms,
-        open_min_pct=settings.valve_open_min_pct,
-        not_closing_delta_k=settings.valve_not_closing_delta_k,
     )
 
 
@@ -388,18 +430,6 @@ async def valve_verdicts(
     # Ventil-Bedingung, siehe Modul-Docstring — sie haette den Hauptfall
     # verloren.
     zu_warm = SensorReading.temperature >= SensorReading.setpoint + schwellen.too_warm_delta_k
-    # Regel 3c (20e-b-c): das Geraet meldet weit offen, obwohl das Zimmer
-    # ueber seinem **eigenen** Sollwert liegt. Ein funktionierendes Vicki
-    # schliesst in dieser Lage.
-    #
-    # Der Sollwert kommt vom Geraet und nicht aus der Engine — das ist eine
-    # Entscheidung: mit dem Engine-Sollwert saehe ein nicht angekommener
-    # Downlink wie ein defekter Antrieb aus, und der Handgriff waere je
-    # nach Ursache ein anderer.
-    schliesst_nicht = and_(
-        SensorReading.valve_position >= schwellen.open_min_pct,
-        SensorReading.temperature >= SensorReading.setpoint + schwellen.not_closing_delta_k,
-    )
     # Regel 3b, zweite Bedingung (20e-b): auch ueber vergleichbaren Zimmern.
     # Gegen ``NULL`` (Stufe 3 der Kette) ergibt der Vergleich ``NULL``, und
     # ``bool_and`` darueber ebenfalls — also kein Urteil, kein Hinweis.
@@ -412,11 +442,6 @@ async def valve_verdicts(
             func.bool_and(klemmt_zu).label("klemmt_zu"),
             func.bool_and(zu_warm).label("zu_warm"),
             func.bool_and(ueber_referenz).label("ueber_referenz"),
-            func.bool_and(schliesst_nicht).label("schliesst_nicht"),
-            # Ohne gueltigen ``motorRange`` ist ``valve_position`` eine Zahl
-            # ohne Bedeutung — "80 % offen" sagt dann nichts. ``bool_or``,
-            # weil ein einziger Frame mit Fehler das Fenster entwertet.
-            func.bool_or(SensorReading.calibration_failed).label("kalib_fehler"),
             # Traegt das Geraet eine Zone? Entscheidet ueber Regel 3b
             # (siehe unten). Der Join kann keine Zeile verlieren:
             # ``sensor_reading.device_id`` ist ein Fremdschluessel.
@@ -502,30 +527,25 @@ async def valve_verdicts(
                 referenz=referenz,
                 referenz_median_c=median,
             )
-        # Regel 3c **vor** 3b, und das ist eine ausgesprochene
-        # Vorrangregel — bis 20e-c brauchte diese Funktion keine, weil 3 und
-        # 3b sich ausschliessen (Modul-Docstring). 3c und 3b koennen
-        # dagegen beide zutreffen.
+        # **Hier stand Regel 3c** (20e-c): "Geraet meldet weit offen, obwohl
+        # das Zimmer ueber seinem eigenen Sollwert liegt", mit Vorrang vor
+        # 3b. Sie ist am 15.12.2026 nach ``services/geraete_fehler.py``
+        # gezogen; der Grund steht im Modul-Docstring.
         #
-        # 3c gewinnt, weil es die **spezifischere** Aussage ist: "das Geraet
-        # meldet offen, waehrend es schliessen muesste" nennt den
-        # Mechanismus, "das Zimmer ist zu warm, vermutlich ist der Kopf ab"
-        # nennt eine Vermutung. Der Hausmeister spart einen
-        # Diagnoseschritt.
+        # Mit ihr ist die **Vorrangregel** entfallen, und das ist kein
+        # Nebeneffekt: 3 und 3b schliessen sich gegenseitig aus (ein Zimmer
+        # kann nicht gleichzeitig zu kalt und zu warm sein), 3c und 3b
+        # konnten beide zutreffen. Diese Funktion braucht seither wieder
+        # keine Rangfolge — so wie bis 20e-c.
         #
-        # ``kalib_fehler`` schliesst 3c aus und laesst den Fall bewusst zu
-        # 3b durchfallen: das Zimmer ist dann trotzdem zu warm, und der
-        # Handgriff fuer eine gescheiterte Kalibrierung ist ein anderer
-        # (rekalibrieren, RUNBOOK §10e).
-        elif row.schliesst_nicht is True and row.kalib_fehler is not True:
-            ergebnis[device_id] = ValveVerdict(
-                state="ventil_schliesst_nicht",
-                samples=samples,
-                delta_k=row.min_ist_minus_soll,
-                referenz=referenz,
-                referenz_median_c=median,
-                referenz_delta_k=row.min_ueber_median if row.zu_warm is True else None,
-            )
+        # ``kalib_fehler`` ist mit 3c ebenfalls weg: es war die einzige
+        # Regel, die eine gescheiterte Kalibrierung ausgeschlossen hat, und
+        # ein Aggregat, das niemand liest, ist Arbeit fuer die Datenbank
+        # ohne Leser (Paragraph 5.20). Der Fall ist nicht verloren --
+        # ``geraete_fehler`` beurteilt ihn ueber ``motor_range = 0``, und
+        # das ist die praezisere Frage: nicht "die Kalibrierung ist
+        # gescheitert", sondern "es gibt keinen gueltigen Bereich".
+        #
         # Regel 3b ab 20e-b: **beide** Bedingungen, mit UND. Die zweite
         # fehlt, wenn die Referenzmenge zu klein war — dann ist
         # ``ueber_referenz`` NULL und das Urteil faellt auf "ok", nicht auf

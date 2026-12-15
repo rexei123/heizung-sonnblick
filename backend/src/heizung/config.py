@@ -835,8 +835,59 @@ class Settings(BaseSettings):
     # Sollwert — sonst kein Geraet. Die Marken sitzen also nicht knapp, und
     # das ist der Unterschied zu ROOM_REL_DELTA_K, das auf einem gemessenen
     # Wert lag.
+    # **VALVE_OPEN_MIN_PCT hat seit dem 15.12.2026 keinen Leser mehr.**
+    # Sie gehoerte zu Regel 3c in ``valve_health``, und die ist nach
+    # ``services/geraete_fehler.py`` gezogen -- dort entscheidet die
+    # **Motorstellung** (0 = ganz offen) und nicht mehr eine
+    # Ventiloeffnung in Prozent, die ohne gueltigen Bereich ohnehin keine
+    # Bedeutung hat.
+    #
+    # Die Einstellung bleibt stehen, damit ein gesetztes
+    # ``VALVE_OPEN_MIN_PCT`` auf dem Server den Start nicht bricht. Sie
+    # ist **wirkungslos**, und dieser Vermerk ist der Punkt: ein Schalter,
+    # der nichts tut und nicht sagt, dass er nichts tut, ist die Falle aus
+    # Paragraph 5.77. Wer sie wieder verdrahtet, streicht diesen Absatz im
+    # selben PR.
     valve_open_min_pct: int = 80
+    # Gelesen von ``geraete_fehler.fehler_schwellen()`` (Regel "Ventil
+    # schliesst nicht"), nicht mehr von ``valve_health``.
     valve_not_closing_delta_k: Decimal = Decimal("2.0")
+
+    # --- Hardware-Fehler am Thermostat (15.12.2026) -----------------------
+    #
+    # Seit PR #469 regeln die Motoren wieder, und dabei loesen sich Vickis
+    # von der Rueckplatte -- der Motor drueckt sie beim Schliessen ab. Der
+    # Hauscheck vom 15.12.2026 zaehlt zehn betroffene Geraete, von denen
+    # die Oberflaeche **eines** zeigte. Diese drei Werte sind die Grenzen
+    # der Pruefungen in ``services/geraete_fehler.py``.
+    #
+    # **24 Stunden und nicht zwei** -- der Unterschied zu
+    # ``valve_window_h`` ist Absicht und keine Unachtsamkeit: ein zu
+    # warmes Zimmer soll nach zwei Stunden auffallen, eine abgefallene
+    # Rueckplatte erst nach einem Tag. Eine Vicki kann waehrend einer
+    # Montage, eines Batteriewechsels oder eines Reinigungsgangs
+    # stundenlang ohne Rueckplatte melden, und ein roter Hinweis nach
+    # zwei Stunden waere in diesen Faellen falsch.
+    #
+    # Ab wann ein Geraet als nicht montiert gilt: so lange ist die letzte
+    # Meldung **mit** Rueckplatte dann her. Eine einzige Meldung mit
+    # Rueckplatte beendet den Hinweis sofort -- wer aufsteckt, soll das
+    # sehen und nicht 24 Stunden warten.
+    montage_fehlt_h: int = 24
+
+    # Das Fenster, ueber das Leerlauf, Einmessung und Motorstellung
+    # beurteilt werden. Eigener Wert neben ``montage_fehlt_h``, obwohl
+    # beide heute 24 sind: es sind zwei Aussagen, und wer die eine
+    # nachjustiert, meint nicht zwangslaeufig die andere.
+    motor_fenster_h: int = 24
+
+    # Wie weit das Zimmer unter seinem Sollwert liegen muss, damit ein
+    # stehender Motor auf dem Anschlag "ganz zu" als "Ventil oeffnet
+    # nicht" gilt. Das Gegenstueck zu ``valve_not_closing_delta_k``, und
+    # bewusst derselbe Betrag: die Lage ist symmetrisch, und zwei
+    # verschiedene Zahlen fuer dieselbe Toleranz waeren eine Erklaerung
+    # schuldig, die es nicht gibt.
+    ventil_kalt_k: Decimal = Decimal("2.0")
     # --- Health-Altersschwellen (Sprint 20e, T6; Muster AE-73) ------------
     # Ab welchem Alter des juengsten Readings ein Geraet ``degraded`` und ab
     # wann ``silent`` ist (AE-53). In **Stunden**, weil das die Einheit ist,
@@ -1371,6 +1422,32 @@ class Settings(BaseSettings):
             )
         if self.valve_window_h < 1:
             raise ValueError(f"VALVE_WINDOW_H muss mindestens 1 sein (ist: {self.valve_window_h}).")
+        # 15.12.2026: die Grenzen der Hardware-Pruefungen.
+        #
+        # **Warum eine Untergrenze von 2 Stunden und nicht 1.** Eine Vicki
+        # meldet etwa alle zehn Minuten; ``geraete_fehler.MIN_MESSUNGEN``
+        # verlangt sechs Messwerte, also eine knappe Stunde. Ein Fenster
+        # von einer Stunde waere damit im besten Fall gerade eben
+        # beurteilbar und bei jedem Funkloch "unbeurteilt" -- ein Melder,
+        # der aus Prinzip schweigt (Paragraph 5.79).
+        if self.montage_fehlt_h < 2:
+            raise ValueError(
+                "MONTAGE_FEHLT_H muss mindestens 2 sein "
+                f"(ist: {self.montage_fehlt_h}). Darunter reichen die Messwerte "
+                "eines Fensters nicht fuer ein Urteil."
+            )
+        if self.motor_fenster_h < 2:
+            raise ValueError(
+                "MOTOR_FENSTER_H muss mindestens 2 sein "
+                f"(ist: {self.motor_fenster_h}). Darunter reichen die Messwerte "
+                "eines Fensters nicht fuer ein Urteil."
+            )
+        if self.ventil_kalt_k <= 0:
+            raise ValueError(
+                "VENTIL_KALT_K muss groesser als 0 sein "
+                f"(ist: {self.ventil_kalt_k}). Bei 0 traegt jedes Zimmer, das "
+                "seinen Sollwert genau haelt, den Hinweis 'Ventil oeffnet nicht'."
+            )
         return self
 
     @model_validator(mode="after")

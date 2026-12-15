@@ -413,6 +413,21 @@ def _map_to_reading(uplink: ChirpStackUplink, device_id: int) -> dict[str, Any]:
         # Stelle nichts. S7 braucht es, um die Kindersicherung an einem
         # Fuehler-Geraet nach dem Setzen nachsehen zu koennen.
         "child_lock": obj.get("childLock"),
+        # 15.12.2026 (Migration 0048): die drei Motorwerte. Der Codec
+        # liefert sie seit Sprint 6.8, bis hierher stand an dieser Stelle
+        # nichts, und jeder Frame hat sie weggeworfen.
+        #
+        # **Die Namen kommen vom Codec in zwei Schreibweisen.** Er setzt
+        # ``motor_position``/``motor_range`` (Schlangenschrift, Sprint 9.0)
+        # und daneben ``motorPosition``/``motorRange`` (Hoeckerschrift, fuer
+        # den offiziellen Hersteller-Decoder). Gelesen wird die
+        # Schlangenschrift mit Rueckfall — ein Server, auf dem der Codec
+        # noch nicht neu eingefuegt ist (Paragraph 5.22), liefert
+        # moeglicherweise nur eine der beiden.
+        "motor_position": obj.get("motor_position", obj.get("motorPosition")),
+        "motor_range": obj.get("motor_range", obj.get("motorRange")),
+        # ``lowMotorConsumption`` gibt es nur in Hoeckerschrift.
+        "low_motor_consumption": obj.get("lowMotorConsumption"),
         "raw_payload": uplink.data,
     }
 

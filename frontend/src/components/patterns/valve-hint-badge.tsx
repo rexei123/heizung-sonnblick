@@ -32,6 +32,11 @@
  * | ``zimmer_zu_warm``  | Zimmer zu warm | rot |
  * | ``unbekannt``       | nichts  | — |
  *
+ * **Seit dem 15.12.2026 ist das nicht mehr alles, was ein Gerät an
+ * Ventil-Hinweisen tragen kann.** Die vier Hardware-Befunde stehen in
+ * ``hardware-fehler-badge.tsx`` und kommen aus einem 24-h-Fenster. Wer
+ * hier einen Hinweis vermisst, sucht ihn dort.
+ *
  * **``ok`` und ``unbekannt`` rendern nichts.** Das ist der Unterschied zum
  * BatteryBadge, und er ist beabsichtigt: die Batterie-Achse hat für jedes
  * Gerät eine Aussage, dieser Badge ist ein **Hinweis**. Eine Pille „Ventil
@@ -78,11 +83,6 @@ interface ValveHintBadgeProps {
   valveReferenz?: ValveReferenz | null;
   valveReferenzMedianC?: number | null;
   valveReferenzDeltaK?: number | null;
-  /**
-   * Gemeldete Ventilstellung in Prozent (`latest_reading.valve_position`).
-   * Für Regel 3c; `null` oder fehlend lässt den Satz weiter funktionieren.
-   */
-  valvePositionPct?: number | null;
   variant?: Variant;
 }
 
@@ -96,14 +96,6 @@ interface HintDaten {
   refName: string | null;
   /** Median der Referenzmenge („20,0 °C") oder `null`. */
   refMedian: string | null;
-  /**
-   * Gemeldete Ventilstellung als Text („100 % offen") oder `null`.
-   *
-   * Nur Regel 3c braucht sie, und sie ist die Hälfte der Aussage: ohne die
-   * Zahl steht dort „meldet trotzdem offen", und das klingt nach einer
-   * Vermutung statt nach einer Messung.
-   */
-  offenheit: string | null;
 }
 
 interface HintConfig {
@@ -131,10 +123,11 @@ const REFERENZ_WORT: Record<ValveReferenz, string | null> = {
   keine: null,
 };
 
-const CONFIG: Record<
-  "ventil_klemmt_zu" | "ventil_schliesst_nicht" | "zimmer_zu_warm",
-  HintConfig
-> = {
+// ``ventil_schliesst_nicht`` stand hier bis zum 15.12.2026 und wohnt jetzt
+// in ``hardware-fehler-badge.tsx`` — die Regel urteilt über die
+// Motorstellung in einem 24-h-Fenster statt über die Ventilöffnung in zwei
+// Stunden. Begründung im Modul-Docstring von ``services/valve_health.py``.
+const CONFIG: Record<"ventil_klemmt_zu" | "zimmer_zu_warm", HintConfig> = {
   ventil_klemmt_zu: {
     label: "Ventil prüfen",
     icon: "build",
@@ -146,21 +139,6 @@ const CONFIG: Record<
     hint: ({ delta }) =>
       `Soll liegt${delta ? ` ${delta}` : ""} über Ist, Ventil meldet trotzdem zu. ` +
       `Ventil klemmt oder ist nicht kalibriert.`,
-  },
-  ventil_schliesst_nicht: {
-    label: "Ventil schließt nicht",
-    icon: "heat",
-    // Rot wie „Zimmer zu warm": die Wirkung ist dieselbe, Energie läuft
-    // gegen das Fenster. Gelb ist für „Ventil prüfen" reserviert, wo ein
-    // Zimmer nicht warm wird — Komfort statt Verbrauch.
-    badgeClass: "bg-danger-soft text-danger",
-    // Der Satz nennt **beide** gemessenen Größen, weil erst sie zusammen
-    // die Aussage tragen: über dem Sollwert ist eine Temperatur, „meldet
-    // trotzdem offen" ist der Defekt. Und er nennt beide Ursachen statt zu
-    // raten — ein nicht kalibriertes Gerät meldet dieselbe Lage.
-    hint: ({ delta, offenheit }) =>
-      `Zimmer liegt${delta ? ` ${delta}` : ""} über Soll, Gerät meldet trotzdem ` +
-      `${offenheit ?? "offen"}. Ventil fährt nicht zu oder ist nicht kalibriert.`,
   },
   zimmer_zu_warm: {
     label: "Zimmer zu warm",
@@ -219,19 +197,12 @@ function formatMedian(c: unknown): string | null {
   return formatTemperature(c);
 }
 
-/** „100 % offen" — total wie `formatDelta`, aus demselben Grund. */
-function formatOffenheit(p: unknown): string | null {
-  if (typeof p !== "number" || !Number.isFinite(p)) return null;
-  return `${Math.round(p)} % offen`;
-}
-
 export function ValveHintBadge({
   valveState,
   valveDeltaK,
   valveReferenz,
   valveReferenzMedianC,
   valveReferenzDeltaK,
-  valvePositionPct,
   variant = "compact",
 }: ValveHintBadgeProps) {
   // Positiv formuliert statt als Ausschlussliste, und das ist nicht Kosmetik:
@@ -262,7 +233,6 @@ export function ValveHintBadge({
     refDelta: formatDelta(valveReferenzDeltaK),
     refName,
     refMedian: formatMedian(valveReferenzMedianC),
-    offenheit: formatOffenheit(valvePositionPct),
   });
 
   const pill = (

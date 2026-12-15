@@ -90,6 +90,39 @@ class SensorReading(Base):
     # reicht nicht — beide letzten frischen Frames muessen False sein.
     attached_backplate: Mapped[bool | None] = mapped_column(Boolean)
 
+    # 15.12.2026: die drei Motorwerte, die der Codec seit Sprint 6.8
+    # liefert und die bis Migration 0048 **verworfen** wurden.
+    #
+    # Der Anlass: seit PR #469 (11.12.2026) regeln die Motoren wieder, und
+    # dabei loesen sich Vickis von der Rueckplatte — der Motor drueckt sie
+    # beim Schliessen ab. Zehn Geraete betroffen, die Oberflaeche zeigte
+    # eines. Was gefehlt hat, waren genau diese Zahlen.
+    #
+    # ``motor_position``: wo der Motor steht. **0 heisst ganz offen** —
+    # die Zaehlrichtung ist invers, ``valve_openness`` rechnet
+    # ``1 - position/range``.
+    motor_position: Mapped[int | None] = mapped_column(SmallInteger)
+
+    # ``motor_range``: wie weit der Motor fahren kann, aus der Einmessung.
+    # **0 heisst nicht eingemessen**, und dann ist ``valve_position`` eine
+    # Zahl ohne Bedeutung: der Codec setzt sie in diesem Fall auf 0, was
+    # wie "ganz zu" aussieht und keines ist.
+    #
+    # NULL ist etwas anderes als 0. NULL heisst "nicht gemeldet" (alter
+    # Codec, Antwort-Frame, Zeile vor Migration 0048); 0 ist ein Befund.
+    # Der Unterschied traegt die Regel "nicht eingemessen".
+    motor_range: Mapped[int | None] = mapped_column(SmallInteger)
+
+    # ``low_motor_consumption``: Bit 1 des Low-Nibbles von Byte 7
+    # (``mclimate-vicki.js``). Der Motor zieht zu wenig Strom, faehrt also
+    # ins Leere — kein Ventilstift unter dem Stoessel, keine Rueckplatte,
+    # oder beides. Das ist der Befund, den die drei Geraete 015, 017 und
+    # 065 am 15.12.2026 in fast jeder Meldung tragen.
+    #
+    # NULL = Feld nicht im Payload, NICHT identisch mit False. Nur True
+    # ist ein Befund.
+    low_motor_consumption: Mapped[bool | None] = mapped_column(Boolean)
+
     # Sprint 19 (PR B): Vicki-Codec-Feld ``brokenSensor`` — Bit 0 des
     # Low-Nibbles von Byte 7 (mclimate-vicki.js:161). Der Codec liefert es
     # seit je her, persistiert wurde es bis Migration 0023 nicht.

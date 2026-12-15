@@ -68,6 +68,16 @@ function makeDevice(
     latest_reading: null,
     valve_state: "ok",
     valve_delta_k: null,
+    // 15.12.2026: die Hardware-Achse. Der Server liefert sie immer, also
+    // gehoert sie in jede Fixture -- optional zu machen waere eine
+    // Unwahrheit ueber die API (dieselbe Begruendung wie bei
+    // ``measure_only`` oben).
+    hardware_fehler: [],
+    hardware_messungen: 140,
+    stunden_ohne_rueckplatte: null,
+    leerlauf_anteil_pct: 0,
+    motor_position: 250,
+    motor_range: 492,
     battery_state: "ok",
     battery_voltage_median: 3.2,
     battery_jump_at: null,
