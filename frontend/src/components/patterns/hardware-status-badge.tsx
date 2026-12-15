@@ -109,6 +109,32 @@ interface Props {
    * ist die Frage gar nicht gestellt.
    */
   rolle: Geraeterolle;
+  /**
+   * Seit wie vielen Stunden das Gerät **ohne** Rückplatte meldet, wenn der
+   * Hardware-Befund ``nicht_montiert`` steht — sonst ``null``.
+   *
+   * **Warum diese Pille das überhaupt erfährt** (15.12.2026). Der
+   * Montage-Status hängt seit Sprint 20e am **Nachweis**
+   * (``device.mounted_confirmed_at``) und nicht am letzten Frame; das war
+   * die richtige Korrektur, denn der Taster schweigt im Betrieb oft. Beim
+   * Hauscheck am 15.12.2026 hat genau diese Haltbarkeit sieben Geräte
+   * verdeckt: sie hatten einen Nachweis von vor Wochen, meldeten seit über
+   * einem Tag ohne Rückplatte — und standen grün auf „Montiert", mit dem
+   * Zusatz „Taster meldet aktuell nicht". Der Zusatz war wahr und las sich
+   * wie ein Funkproblem.
+   *
+   * Der Auftrag vom 15.12. sagt „Nicht montiert **statt** Montiert", und
+   * das ist der Grund für diesen Prop statt einer zweiten Pille daneben:
+   * zwei Pillen, von denen eine grün „Montiert" und die andere rot „Nicht
+   * montiert" sagt, sind keine Diagnose, sondern ein Widerspruch, den der
+   * Hausmeister auflösen müsste. Die Montage-Aussage gehört an **eine**
+   * Stelle.
+   *
+   * Der 24-h-Befund schlägt den Nachweis, nicht umgekehrt: ein Nachweis
+   * sagt „es war einmal montiert", die Meldungen des letzten Tages sagen
+   * „es ist es gerade nicht". Das Jüngere gewinnt.
+   */
+  stundenOhneRueckplatte?: number | null;
   variant?: Variant;
 }
 
@@ -170,13 +196,16 @@ export function HardwareStatusBadge({
   deviceId,
   isPool,
   rolle,
+  stundenOhneRueckplatte = null,
   variant = "compact",
 }: Props) {
   const istRelais = rolle === "relais";
   // Fuer ein Relais wird nicht gefragt. ``deviceId: null`` schaltet die
   // Abfrage im Hook ab (``enabled``) — ein Weg, dessen Antwort man ohnehin
   // verwirft, ist eine Anfrage, die niemand braucht.
-  const { data, isLoading, error } = useHardwareStatus(istRelais ? null : deviceId);
+  const { data, isLoading, error } = useHardwareStatus(
+    istRelais ? null : deviceId,
+  );
 
   if (istRelais) {
     return (
@@ -204,7 +233,11 @@ export function HardwareStatusBadge({
         title="Hardware-Status nicht abrufbar"
         role="status"
       >
-        <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 14 }}>
+        <span
+          className="material-symbols-outlined"
+          aria-hidden
+          style={{ fontSize: 14 }}
+        >
           help
         </span>
         ?
@@ -214,8 +247,17 @@ export function HardwareStatusBadge({
 
   const sticky = data.source === "mounted_confirmed";
 
-  const state: MountState =
-    data.status === "active"
+  // Der 24-h-Befund aus ``services/geraete_fehler.py``. Er gilt nur, wo die
+  // Frage überhaupt gestellt ist: ein Fühler und ein Relais haben keine
+  // Halterung, ein Pool-Gerät regelt nicht. Dieselbe Abgrenzung wie
+  // ``wird_geprueft`` im Backend — das Backend liefert dort ohnehin keinen
+  // Befund, die Bedingung hier ist der Gürtel zum Hosenträger.
+  const befundNichtMontiert =
+    stundenOhneRueckplatte !== null && rolle === "thermostat" && !isPool;
+
+  const state: MountState = befundNichtMontiert
+    ? "nicht_montiert"
+    : data.status === "active"
       ? "montiert"
       : data.frames_in_window === 0
         ? "keine_daten"
@@ -240,20 +282,40 @@ export function HardwareStatusBadge({
   // hängt und der Taster gerade schweigt oder widerspricht. Ohne diesen
   // Zusatz wäre die sticky-Anzeige von einer frischen Meldung nicht zu
   // unterscheiden, und genau diese Unterscheidung ist die Diagnose.
-  const subline = sticky
-    ? data.mounted_confirmed_at
-      ? `Montage belegt: ${formatRelative(data.mounted_confirmed_at)}` +
-        (data.last_seen ? "" : " · Taster meldet aktuell nicht")
-      : "Montage belegt"
-    : data.last_seen
-      ? `Montiert zuletzt: ${formatRelative(data.last_seen)}`
-      : data.frames_in_window > 0
-        ? rolle === "fuehler"
-          ? "misst nur — Montage ohne Belang"
-          : "meldet sich, nicht montiert"
-        : "noch nicht gemeldet";
+  const subline = befundNichtMontiert
+    ? // Die **gemessene** Dauer, nicht die Schwelle. Wer die rote Pille
+      // sieht, will wissen, seit wann — und „seit über 24 Stunden" wäre
+      // zudem nach dem ersten Nachjustieren der Schwelle falsch (§5.77).
+      `seit ${formatStunden(stundenOhneRueckplatte)} ohne Rückplatte`
+    : sticky
+      ? data.mounted_confirmed_at
+        ? `Montage belegt: ${formatRelative(data.mounted_confirmed_at)}` +
+          (data.last_seen ? "" : " · Taster meldet aktuell nicht")
+        : "Montage belegt"
+      : data.last_seen
+        ? `Montiert zuletzt: ${formatRelative(data.last_seen)}`
+        : data.frames_in_window > 0
+          ? rolle === "fuehler"
+            ? "misst nur — Montage ohne Belang"
+            : "meldet sich, nicht montiert"
+          : "noch nicht gemeldet";
 
   return <Pille config={config} subline={subline} variant={variant} />;
+}
+
+/**
+ * Stunden als Text, ab zwei Tagen in Tagen.
+ *
+ * Dieselbe Form wie in ``hardware-fehler-badge.tsx``; bewusst zweimal
+ * geschrieben statt geteilt, weil die beiden Pillen sonst über eine
+ * gemeinsame Hilfsfunktion gekoppelt wären, die keine fachliche Klammer
+ * hat — ändert jemand die eine Darstellung, soll die andere nicht
+ * mitwandern.
+ */
+function formatStunden(h: number | null): string {
+  if (h === null) return "unbekannt lange";
+  if (h >= 48) return `${Math.round(h / 24)} Tagen`;
+  return `${h.toFixed(1).replace(".", ",")} Stunden`;
 }
 
 /** Pille und Unterzeile — einmal, weil drei Zweige sie brauchen. */
@@ -270,7 +332,11 @@ function Pille({
     <span
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium w-fit ${config.badgeClass}`}
     >
-      <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 14 }}>
+      <span
+        className="material-symbols-outlined"
+        aria-hidden
+        style={{ fontSize: 14 }}
+      >
         {config.icon}
       </span>
       {config.label}
@@ -279,7 +345,11 @@ function Pille({
 
   if (variant === "detailed") {
     return (
-      <div className="flex flex-col gap-0.5" role="status" data-testid="hardware-status">
+      <div
+        className="flex flex-col gap-0.5"
+        role="status"
+        data-testid="hardware-status"
+      >
         {pill}
         <span className="text-xs text-text-tertiary">{subline}</span>
       </div>

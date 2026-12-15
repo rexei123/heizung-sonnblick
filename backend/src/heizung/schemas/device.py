@@ -203,13 +203,15 @@ class DeviceRead(BaseModel):
     # Konvention wie bei ``battery_state`` — die Schema-Schicht soll nicht
     # von der Service-Schicht abhaengen. Die Spiegelung gegen
     # ``valve_health.ValveState`` haelt ein Test fest.
+    #
+    # ``ventil_schliesst_nicht`` stand hier bis zum 15.12.2026 und wird
+    # jetzt von ``hardware_fehler`` getragen -- die Regel urteilt seither
+    # ueber die Motorstellung in einem 24-h-Fenster statt ueber die
+    # Ventiloeffnung in zwei Stunden. Begruendung im Modul-Docstring von
+    # ``services/valve_health.py``.
     valve_state: Literal[
         "ok",
         "ventil_klemmt_zu",
-        # 20e-c: Geraet meldet weit offen, obwohl das Zimmer ueber seinem
-        # eigenen Sollwert liegt. Hat Vorrang vor ``zimmer_zu_warm``, weil
-        # es den Mechanismus nennt statt einer Vermutung.
-        "ventil_schliesst_nicht",
         "zimmer_zu_warm",
         "unbekannt",
     ] = "unbekannt"
@@ -217,6 +219,48 @@ class DeviceRead(BaseModel):
     # ``unbekannt`` ``None``. Der **knappste** Wert des Fensters, nicht der
     # Spitzenwert — siehe ``ValveVerdict``.
     valve_delta_k: Decimal | None = None
+
+    # --- Hardware-Fehler am Thermostat (15.12.2026) ---------------------
+    #
+    # **Eine Liste und kein Zustand.** Ein Geraet kann mehrere Fehler
+    # gleichzeitig tragen, und das ist der Normalfall: sieben der zehn
+    # Problemgeraete vom 15.12.2026 sind ohne Rueckplatte **und** nicht
+    # eingemessen, weil ein Vicki ohne Rueckplatte nichts hat, wogegen er
+    # einmessen koennte. Ein einzelner Zustand haette eine Vorrangregel
+    # gebraucht und dem Hausmeister die Haelfte des Befundes verschwiegen.
+    #
+    # **Leer heisst nicht gesund.** Dafuer steht
+    # ``hardware_messungen``: unter der Untergrenze des Dienstes gibt es
+    # kein Urteil, und die Liste ist dann aus einem anderen Grund leer.
+    # Dieselbe Unterscheidung wie ``ok`` gegen ``unbekannt`` bei
+    # ``valve_state`` -- ein Geraet, das schweigt, ist kein Geraet, dessen
+    # Ventil in Ordnung ist.
+    #
+    # Inline-``Literal`` wie bei ``battery_state`` und ``valve_state``:
+    # die Schema-Schicht soll nicht von der Service-Schicht abhaengen. Die
+    # Spiegelung gegen ``geraete_fehler.GeraeteFehler`` haelt ein Test
+    # fest.
+    hardware_fehler: list[
+        Literal[
+            "nicht_montiert",
+            "motor_laeuft_leer",
+            "nicht_eingemessen",
+            "ventil_oeffnet_nicht",
+            "ventil_schliesst_nicht",
+        ]
+    ] = []
+    # Wie viele Messmeldungen im Fenster lagen. 0 heisst "nichts gehoert",
+    # ein kleiner Wert heisst "zu wenig fuer ein Urteil". Die Oberflaeche
+    # braucht den Unterschied, um nicht "in Ordnung" zu zeigen, wo
+    # "unbeurteilt" richtig waere.
+    hardware_messungen: int = 0
+    # Die gemessenen Zahlen hinter den Fehlern, fuer den Hinweistext.
+    # ``None``, wo die Regel nicht gegriffen hat oder das Geraet das Feld
+    # nicht fuehrt.
+    stunden_ohne_rueckplatte: Decimal | None = None
+    leerlauf_anteil_pct: int | None = None
+    motor_position: int | None = None
+    motor_range: int | None = None
 
     # Sprint 20e-b: gegen **was** Regel 3b verglichen hat.
     #
@@ -394,6 +438,11 @@ class DeviceRead(BaseModel):
         "valve_delta_k",
         "valve_referenz_median_c",
         "valve_referenz_delta_k",
+        # 15.12.2026. Der Wachposten oben hat gegriffen: die erste Fassung
+        # dieses PRs hatte das Feld vergessen, und
+        # ``test_decimal_serialisierung`` war beim Gesamtlauf der **einzige**
+        # rote Test von 2832. Genau dafuer steht er da.
+        "stunden_ohne_rueckplatte",
     )
     def _decimal_to_float(self, v: Decimal | None) -> float | None:
         return float(v) if v is not None else None

@@ -58,6 +58,16 @@ const BASE_DEVICE: Device = {
   latest_reading: null,
   valve_state: "ok",
   valve_delta_k: null,
+  // 15.12.2026: die Hardware-Achse. Der Server liefert sie immer, also
+  // gehoert sie in jede Fixture -- optional zu machen waere eine
+  // Unwahrheit ueber die API (dieselbe Begruendung wie bei
+  // ``measure_only`` oben).
+  hardware_fehler: [],
+  hardware_messungen: 140,
+  stunden_ohne_rueckplatte: null,
+  leerlauf_anteil_pct: 0,
+  motor_position: 250,
+  motor_range: 492,
   // 20e-b: Regel 3b verlangt zwei Bedingungen. Der Basis-Mock traegt die
   // Referenz, die der Normalfall auf dem Server auch hat — 44 nicht
   // belegte Zimmer mit einem Median.

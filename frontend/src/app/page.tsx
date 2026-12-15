@@ -303,6 +303,16 @@ function buildCards(data: DashboardKpi): CardConfig[] {
     },
     {
       // Sprint 20e (T7): dieselbe Achse wie der gelbe ValveHintBadge.
+      //
+      // **15.12.2026: die Kachel zählt seither aus zwei Quellen** — das
+      // 2-h-Urteil „Ventil klemmt zu" und die vier Hardware-Befunde aus
+      // dem 24-h-Fenster (`HardwareFehlerBadge`). Das Zählen erledigt
+      // weiter das Backend (`count_valve_alerts`), und ein Gerät mit
+      // mehreren Befunden zählt dort **einmal**: ein Vicki ohne
+      // Rückplatte, dessen Zimmer zugleich zu warm ist, ist ein Gang zum
+      // Heizkörper und nicht zwei. Die Kachel bleibt damit so groß wie
+      // die Liste, auf die sie verweist — eine Zahl, die größer ist als
+      // ihre eigene Liste, verliert den Leser beim ersten Klick.
       label: "Ventil prüfen",
       value: data.valve_check_count,
       icon: "build",

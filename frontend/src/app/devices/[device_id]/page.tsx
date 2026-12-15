@@ -6,6 +6,7 @@ import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { BatteryBadge } from "@/components/patterns/battery-badge";
 import { HardwareStatusBadge } from "@/components/patterns/hardware-status-badge";
+import { HardwareFehlerBadge } from "@/components/patterns/hardware-fehler-badge";
 import { ValveHintBadge } from "@/components/patterns/valve-hint-badge";
 import { SensorReadingsChart } from "@/components/patterns/sensor-readings-chart";
 import { ZoneHealthBadge } from "@/components/patterns/zone-health-badge";
@@ -100,7 +101,11 @@ export default function DeviceDetailPage() {
           href="/devices"
           className="inline-flex items-center gap-1 text-sm text-text-secondary hover:text-primary"
         >
-          <span className="material-symbols-outlined" style={{ fontSize: 18 }} aria-hidden="true">
+          <span
+            className="material-symbols-outlined"
+            style={{ fontSize: 18 }}
+            aria-hidden="true"
+          >
             arrow_back
           </span>
           Geräte
@@ -130,7 +135,11 @@ export default function DeviceDetailPage() {
                 </p>
                 {device.retired_at !== null ? (
                   <span className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium bg-danger-soft text-danger w-fit">
-                    <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 14 }}>
+                    <span
+                      className="material-symbols-outlined"
+                      aria-hidden
+                      style={{ fontSize: 14 }}
+                    >
                       block
                     </span>
                     Stillgelegt
@@ -150,6 +159,12 @@ export default function DeviceDetailPage() {
                           ? "fuehler"
                           : "thermostat"
                     }
+                    stundenOhneRueckplatte={
+                      Array.isArray(device.hardware_fehler) &&
+                      device.hardware_fehler.includes("nicht_montiert")
+                        ? device.stunden_ohne_rueckplatte
+                        : null
+                    }
                     variant="detailed"
                   />
                 </div>
@@ -160,7 +175,19 @@ export default function DeviceDetailPage() {
                   valveReferenz={device.valve_referenz}
                   valveReferenzMedianC={device.valve_referenz_median_c}
                   valveReferenzDeltaK={device.valve_referenz_delta_k}
-                  valvePositionPct={device.latest_reading?.valve_position ?? null}
+                  variant="detailed"
+                />
+                {/*
+                  15.12.2026: die Hardware-Befunde, hier mit Erklärzeile je
+                  Pille — auf der Detailseite ist Platz für den Handgriff,
+                  der zu jedem Befund gehört.
+                */}
+                <HardwareFehlerBadge
+                  fehler={device.hardware_fehler}
+                  stundenOhneRueckplatte={device.stunden_ohne_rueckplatte}
+                  leerlaufAnteilPct={device.leerlauf_anteil_pct}
+                  motorPosition={device.motor_position}
+                  motorRange={device.motor_range}
                   variant="detailed"
                 />
                 {device.heating_zone ? (
@@ -176,7 +203,10 @@ export default function DeviceDetailPage() {
           {/* Zwei Karten: Zuordnung + Identifikation (D5) */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <InfoCard title="Zuordnung" icon="meeting_room">
-              <InfoRow label="Zimmer" value={device.heating_zone?.room.number ?? "Nicht zugeordnet"} />
+              <InfoRow
+                label="Zimmer"
+                value={device.heating_zone?.room.number ?? "Nicht zugeordnet"}
+              />
               <InfoRow
                 label="Raumtyp"
                 value={device.heating_zone?.room.room_type.name ?? "—"}
@@ -189,13 +219,18 @@ export default function DeviceDetailPage() {
                 className="flex items-center justify-between gap-4 py-1.5 border-b border-border/60 last:border-0"
                 data-testid="hardware-number-row"
               >
-                <span className="text-sm text-text-tertiary">Hardware-Nummer</span>
+                <span className="text-sm text-text-tertiary">
+                  Hardware-Nummer
+                </span>
                 <HardwareNumberEdit device={device} />
               </div>
               <InfoRow label="DevEUI" value={device.dev_eui} mono />
               <InfoRow label="Hersteller" value={device.vendor} />
               <InfoRow label="Modell" value={device.model} />
-              <InfoRow label="Firmware" value={device.firmware_version ?? "—"} />
+              <InfoRow
+                label="Firmware"
+                value={device.firmware_version ?? "—"}
+              />
             </InfoCard>
           </section>
 
@@ -226,63 +261,63 @@ export default function DeviceDetailPage() {
               und gilt für beide Gerätearten. */}
           <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {device.kind !== "relay" && (
-            <>
-            <KpiCard
-              icon="thermostat"
-              label="Temperatur"
-              value={formatTemperature(latest?.temperature ?? null)}
-              tone="primary"
-            />
-            <KpiCard
-              icon="adjust"
-              label="Sollwert"
-              value={formatTemperature(latest?.setpoint ?? null)}
-              tone="info"
-            />
-            {/* Sprint 15d PR3: Batterie als Badge (detailed) statt Prozent-
+              <>
+                <KpiCard
+                  icon="thermostat"
+                  label="Temperatur"
+                  value={formatTemperature(latest?.temperature ?? null)}
+                  tone="primary"
+                />
+                <KpiCard
+                  icon="adjust"
+                  label="Sollwert"
+                  value={formatTemperature(latest?.setpoint ?? null)}
+                  tone="info"
+                />
+                {/* Sprint 15d PR3: Batterie als Badge (detailed) statt Prozent-
                 Wert — konsistent zu Liste/Bubble, Prozent nur im Tooltip.
                 Card-Chrome wie die Geschwister-Kacheln, Badge ersetzt den
                 grossen Wert. */}
-            <div
-              className="bg-surface rounded-lg border border-border p-4"
-              data-testid="battery-card"
-            >
-              <div className="flex items-center gap-2 text-text-tertiary text-xs">
-                <span
-                  className="material-symbols-outlined"
-                  aria-hidden="true"
-                  style={{ fontSize: 18 }}
+                <div
+                  className="bg-surface rounded-lg border border-border p-4"
+                  data-testid="battery-card"
                 >
-                  battery_horiz_075
-                </span>
-                <span>Batterie</span>
-              </div>
-              <div className="mt-2">
-                <BatteryBadge
-                  batteryState={device.battery_state}
-                  batteryVolts={device.battery_voltage_median}
-                  batteryJumpAt={device.battery_jump_at}
-                  batteryLastVolts={device.battery_last_voltage}
-                  batteryLastAt={device.battery_last_at}
-                  variant="detailed"
+                  <div className="flex items-center gap-2 text-text-tertiary text-xs">
+                    <span
+                      className="material-symbols-outlined"
+                      aria-hidden="true"
+                      style={{ fontSize: 18 }}
+                    >
+                      battery_horiz_075
+                    </span>
+                    <span>Batterie</span>
+                  </div>
+                  <div className="mt-2">
+                    <BatteryBadge
+                      batteryState={device.battery_state}
+                      batteryVolts={device.battery_voltage_median}
+                      batteryJumpAt={device.battery_jump_at}
+                      batteryLastVolts={device.battery_last_voltage}
+                      batteryLastAt={device.battery_last_at}
+                      variant="detailed"
+                    />
+                  </div>
+                </div>
+                <KpiCard
+                  icon="signal_cellular_alt"
+                  label="Signal"
+                  value={formatRssi(latest?.rssi_dbm ?? null)}
+                  hint={formatSnr(latest?.snr_db ?? null)}
+                  tone="default"
                 />
-              </div>
-            </div>
-            <KpiCard
-              icon="signal_cellular_alt"
-              label="Signal"
-              value={formatRssi(latest?.rssi_dbm ?? null)}
-              hint={formatSnr(latest?.snr_db ?? null)}
-              tone="default"
-            />
-            <KpiCard
-              icon="valve"
-              label="Ventilstellung"
-              value={formatValve(snapshot?.valve_position ?? null)}
-              tone="default"
-              testId="kpi-ventilstellung"
-            />
-            </>
+                <KpiCard
+                  icon="valve"
+                  label="Ventilstellung"
+                  value={formatValve(snapshot?.valve_position ?? null)}
+                  tone="default"
+                  testId="kpi-ventilstellung"
+                />
+              </>
             )}
             {/* 02.11.2026: Verlust aus Luecken im Frame-Zaehler. Steht
                 im Kachel-Raster, weil es eine Zahl ist und kein
@@ -292,13 +327,13 @@ export default function DeviceDetailPage() {
                 ankommt. Fuer Relais und Vickis gleich. */}
             <PaketverlustKarte deviceId={device.id} />
             {device.kind !== "relay" && (
-            <>
-            <WindowBackplateCard reading={snapshot} />
-            {/* Sprint 23 T1.5: was am Geraet steht — aus der Antwort auf
+              <>
+                <WindowBackplateCard reading={snapshot} />
+                {/* Sprint 23 T1.5: was am Geraet steht — aus der Antwort auf
                 0x15, nicht aus dem, was wir gesendet haben. */}
-            <GeraetegrenzenKarte device={device} />
-            <OverrideCard override={device.active_override} />
-            </>
+                <GeraetegrenzenKarte device={device} />
+                <OverrideCard override={device.active_override} />
+              </>
             )}
           </section>
 
@@ -359,72 +394,87 @@ export default function DeviceDetailPage() {
             <RelayHistory deviceId={device.id} />
           ) : (
             <>
-          <section className="bg-surface rounded-lg border border-border p-6">
-            <header className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-lg font-medium text-text-primary">
-                  Verlauf der letzten 24 Stunden
-                </h2>
-                <p className="text-xs text-text-tertiary">
-                  {readings.length} Reading{readings.length === 1 ? "" : "s"} ·
-                  Aktualisierung alle 30 Sek.
-                </p>
-              </div>
-            </header>
-            {readingsQ.isLoading ? (
-              <div className="h-72 rounded bg-surface-alt animate-pulse" />
-            ) : (
-              <SensorReadingsChart readings={readings} />
-            )}
-          </section>
+              <section className="bg-surface rounded-lg border border-border p-6">
+                <header className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-lg font-medium text-text-primary">
+                      Verlauf der letzten 24 Stunden
+                    </h2>
+                    <p className="text-xs text-text-tertiary">
+                      {readings.length} Reading
+                      {readings.length === 1 ? "" : "s"} · Aktualisierung alle
+                      30 Sek.
+                    </p>
+                  </div>
+                </header>
+                {readingsQ.isLoading ? (
+                  <div className="h-72 rounded bg-surface-alt animate-pulse" />
+                ) : (
+                  <SensorReadingsChart readings={readings} />
+                )}
+              </section>
 
-          <section className="bg-surface rounded-lg border border-border overflow-hidden">
-            <header className="px-6 py-4 border-b border-border">
-              <h2 className="text-lg font-medium text-text-primary">
-                Letzte Einzelmessungen
-              </h2>
-            </header>
-            {readings.length === 0 ? (
-              <div className="p-6 text-center text-sm text-text-tertiary">
-                Noch keine Messwerte für dieses Gerät vorhanden.
-              </div>
-            ) : (
-              <table className="w-full text-sm">
-                <thead className="bg-surface-alt text-text-secondary">
-                  <tr>
-                    <th className="text-left px-6 py-2 font-medium">Zeit</th>
-                    <th className="text-left px-6 py-2 font-medium">Temp</th>
-                    <th className="text-left px-6 py-2 font-medium">Sollwert</th>
-                    <th className="text-left px-6 py-2 font-medium">Ventil</th>
-                    <th className="text-left px-6 py-2 font-medium">Batt</th>
-                    <th className="text-left px-6 py-2 font-medium">RSSI</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {readings.slice(0, 20).map((r) => (
-                    <tr key={r.time} className="border-t border-border">
-                      <td className="px-6 py-2 text-text-secondary">
-                        {formatDateTime(r.time)}
-                      </td>
-                      <td className="px-6 py-2">{formatTemperature(r.temperature)}</td>
-                      <td className="px-6 py-2 text-text-secondary">
-                        {formatTemperature(r.setpoint)}
-                      </td>
-                      <td className="px-6 py-2 text-text-secondary">
-                        {formatPercent(r.valve_position)}
-                      </td>
-                      <td className="px-6 py-2 text-text-secondary">
-                        {formatVolts(r.battery_voltage)}
-                      </td>
-                      <td className="px-6 py-2 text-text-secondary">
-                        {formatRssi(r.rssi_dbm)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
+              <section className="bg-surface rounded-lg border border-border overflow-hidden">
+                <header className="px-6 py-4 border-b border-border">
+                  <h2 className="text-lg font-medium text-text-primary">
+                    Letzte Einzelmessungen
+                  </h2>
+                </header>
+                {readings.length === 0 ? (
+                  <div className="p-6 text-center text-sm text-text-tertiary">
+                    Noch keine Messwerte für dieses Gerät vorhanden.
+                  </div>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead className="bg-surface-alt text-text-secondary">
+                      <tr>
+                        <th className="text-left px-6 py-2 font-medium">
+                          Zeit
+                        </th>
+                        <th className="text-left px-6 py-2 font-medium">
+                          Temp
+                        </th>
+                        <th className="text-left px-6 py-2 font-medium">
+                          Sollwert
+                        </th>
+                        <th className="text-left px-6 py-2 font-medium">
+                          Ventil
+                        </th>
+                        <th className="text-left px-6 py-2 font-medium">
+                          Batt
+                        </th>
+                        <th className="text-left px-6 py-2 font-medium">
+                          RSSI
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {readings.slice(0, 20).map((r) => (
+                        <tr key={r.time} className="border-t border-border">
+                          <td className="px-6 py-2 text-text-secondary">
+                            {formatDateTime(r.time)}
+                          </td>
+                          <td className="px-6 py-2">
+                            {formatTemperature(r.temperature)}
+                          </td>
+                          <td className="px-6 py-2 text-text-secondary">
+                            {formatTemperature(r.setpoint)}
+                          </td>
+                          <td className="px-6 py-2 text-text-secondary">
+                            {formatPercent(r.valve_position)}
+                          </td>
+                          <td className="px-6 py-2 text-text-secondary">
+                            {formatVolts(r.battery_voltage)}
+                          </td>
+                          <td className="px-6 py-2 text-text-secondary">
+                            {formatRssi(r.rssi_dbm)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
             </>
           )}
         </>
@@ -536,7 +586,8 @@ function InlineTextEdit({
   }
 
   const isEmpty = value === null;
-  const valueClass = `${displayClassName} ${isEmpty ? "text-text-tertiary italic" : ""}`.trim();
+  const valueClass =
+    `${displayClassName} ${isEmpty ? "text-text-tertiary italic" : ""}`.trim();
   return (
     <div className="flex items-center gap-2">
       {as === "h1" ? (
@@ -560,7 +611,11 @@ function InlineTextEdit({
           aria-label={`${ariaLabel} bearbeiten`}
           title={`${ariaLabel} bearbeiten`}
         >
-          <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 16 }}>
+          <span
+            className="material-symbols-outlined"
+            aria-hidden
+            style={{ fontSize: 16 }}
+          >
             edit
           </span>
         </button>
@@ -580,7 +635,9 @@ function DeviceLabelEdit({ device }: { device: Device }) {
       ariaLabel="Bezeichnung"
       as="h1"
       displayClassName="text-2xl font-medium text-text-primary"
-      onSave={(next) => updateMut.mutateAsync({ label: next }).then(() => undefined)}
+      onSave={(next) =>
+        updateMut.mutateAsync({ label: next }).then(() => undefined)
+      }
     />
   );
 }
@@ -618,7 +675,11 @@ function InfoCard({
   return (
     <div className="bg-surface rounded-lg border border-border p-6">
       <div className="flex items-center gap-2 mb-3">
-        <span className="material-symbols-outlined text-text-tertiary" aria-hidden style={{ fontSize: 18 }}>
+        <span
+          className="material-symbols-outlined text-text-tertiary"
+          aria-hidden
+          style={{ fontSize: 18 }}
+        >
           {icon}
         </span>
         <h2 className="text-sm font-medium text-text-primary">{title}</h2>
@@ -628,11 +689,21 @@ function InfoCard({
   );
 }
 
-function InfoRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function InfoRow({
+  label,
+  value,
+  mono,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
   return (
     <div className="flex items-center justify-between gap-4 py-1.5 border-b border-border/60 last:border-0">
       <dt className="text-sm text-text-tertiary">{label}</dt>
-      <dd className={`text-sm text-text-primary ${mono ? "font-mono text-xs" : ""}`.trim()}>
+      <dd
+        className={`text-sm text-text-primary ${mono ? "font-mono text-xs" : ""}`.trim()}
+      >
         {value}
       </dd>
     </div>
@@ -657,7 +728,10 @@ function KpiCard({ icon, label, value, hint, tone, testId }: KpiCardProps) {
   }[tone];
 
   return (
-    <div className="bg-surface rounded-lg border border-border p-4" data-testid={testId}>
+    <div
+      className="bg-surface rounded-lg border border-border p-4"
+      data-testid={testId}
+    >
       <div className="flex items-center gap-2 text-text-tertiary text-xs">
         <span
           className="material-symbols-outlined"
@@ -669,7 +743,9 @@ function KpiCard({ icon, label, value, hint, tone, testId }: KpiCardProps) {
         <span>{label}</span>
       </div>
       <div className={`mt-2 text-2xl font-medium ${toneClass}`}>{value}</div>
-      {hint ? <div className="mt-1 text-xs text-text-tertiary">{hint}</div> : null}
+      {hint ? (
+        <div className="mt-1 text-xs text-text-tertiary">{hint}</div>
+      ) : null}
     </div>
   );
 }
@@ -694,10 +770,17 @@ function formatValve(v: number | null): string {
 function WindowBackplateCard({
   reading,
 }: {
-  reading: { open_window: boolean | null; attached_backplate: boolean | null } | null;
+  reading: {
+    open_window: boolean | null;
+    attached_backplate: boolean | null;
+  } | null;
 }) {
   const fenster =
-    reading?.open_window === true ? "offen" : reading?.open_window === false ? "zu" : "—";
+    reading?.open_window === true
+      ? "offen"
+      : reading?.open_window === false
+        ? "zu"
+        : "—";
   const montage =
     reading?.attached_backplate === true
       ? "montiert"
@@ -705,15 +788,23 @@ function WindowBackplateCard({
         ? "abgenommen"
         : "—";
   return (
-    <div className="bg-surface rounded-lg border border-border p-4" data-testid="window-backplate-card">
+    <div
+      className="bg-surface rounded-lg border border-border p-4"
+      data-testid="window-backplate-card"
+    >
       <div className="flex items-center gap-2 text-text-tertiary text-xs">
-        <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 18 }}>
+        <span
+          className="material-symbols-outlined"
+          aria-hidden
+          style={{ fontSize: 18 }}
+        >
           sensor_window
         </span>
         <span>Fenster + Backplate</span>
       </div>
       <p className="mt-1 text-xs text-text-tertiary">
-        Rohwerte des letzten Frames, zur Diagnose. Der Montage-Status steht oben.
+        Rohwerte des letzten Frames, zur Diagnose. Der Montage-Status steht
+        oben.
       </p>
       <div className="mt-2 space-y-1 text-sm">
         <div className="flex justify-between">
@@ -748,13 +839,19 @@ function OverrideCard({ override }: { override: DeviceActiveOverride | null }) {
       data-testid="override-card"
     >
       <div className="flex items-center gap-2 text-text-tertiary text-xs">
-        <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 18 }}>
+        <span
+          className="material-symbols-outlined"
+          aria-hidden
+          style={{ fontSize: 18 }}
+        >
           touch_app
         </span>
         <span>Override</span>
       </div>
       {!override ? (
-        <div className="mt-2 text-sm text-text-secondary">Kein Override aktiv</div>
+        <div className="mt-2 text-sm text-text-secondary">
+          Kein Override aktiv
+        </div>
       ) : (
         <div className="mt-2 space-y-1 text-sm">
           <div className="text-text-primary font-medium">

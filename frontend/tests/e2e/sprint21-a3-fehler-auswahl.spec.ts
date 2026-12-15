@@ -33,12 +33,12 @@ interface GeraetMock {
   heating_zone_id: number | null;
   health_state: "healthy" | "degraded" | "silent" | "suspicious";
   battery_state: "ok" | "warn" | "kritisch" | "unbekannt";
-  valve_state:
-    | "ok"
-    | "unbekannt"
-    | "ventil_klemmt_zu"
-    | "zimmer_zu_warm"
-    | "ventil_schliesst_nicht";
+  valve_state: "ok" | "unbekannt" | "ventil_klemmt_zu" | "zimmer_zu_warm";
+  // 15.12.2026: die Hardware-Achse zaehlt in denselben Filter. Eigene
+  // Liste statt Import aus ``@/lib/api/types``, wie der Rest dieses Mocks
+  // -- die Spec prueft die **Auswahl** und soll nicht mitwandern, wenn das
+  // Schema um ein Feld waechst, das sie nicht prueft.
+  hardware_fehler: string[];
 }
 
 function geraet(i: number, teil: Partial<GeraetMock> = {}): Record<string, unknown> {
@@ -50,6 +50,7 @@ function geraet(i: number, teil: Partial<GeraetMock> = {}): Record<string, unkno
     health_state: "healthy",
     battery_state: "ok",
     valve_state: "ok",
+    hardware_fehler: [],
     ...teil,
   };
   return {
@@ -94,7 +95,7 @@ const GERAETE = [
   geraet(6, { battery_state: "kritisch" }),
   geraet(7, { valve_state: "zimmer_zu_warm" }),
   geraet(8, { valve_state: "ventil_klemmt_zu" }),
-  geraet(9, { valve_state: "ventil_schliesst_nicht" }),
+  geraet(9, { hardware_fehler: ["ventil_schliesst_nicht"] }),
   geraet(10, { heating_zone_id: null }),
   geraet(11, { heating_zone_id: null }),
   geraet(12, { heating_zone_id: null, health_state: "silent" }),

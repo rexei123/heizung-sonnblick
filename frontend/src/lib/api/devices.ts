@@ -45,6 +45,10 @@ const DEVICE_ZAHLENFELDER = [
   "valve_referenz_delta_k",
   "battery_voltage_median",
   "battery_last_voltage",
+  // 15.12.2026: die Stunden ohne Rückplatte. Einziges Decimal-Feld der
+  // Hardware-Achse — `leerlauf_anteil_pct`, `motor_position` und
+  // `motor_range` sind im Backend Integer und kommen ohnehin als Zahl.
+  "stunden_ohne_rueckplatte",
 ] as const;
 
 /** Normalisiert die Zahlenfelder eines Geräts. */

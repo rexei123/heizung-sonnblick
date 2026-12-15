@@ -1,6 +1,18 @@
 # Status-Bericht Heizungssteuerung Hotel Sonnblick
 
-**Stand:** 2026-12-05, develop-HEAD `66e980b` (Port 1883 nur fuer die Hotel-IP, PR #454) + drei offene, gestapelte PRs zur Spezifikation `docs/specs/2026-12-05-analyse-tipps.md`: **PR-A** Wetter und Reiter „Analyse“ (Haus, Wetter und Energie), **PR-B** Vergleich und Ventile, **PR-C** Auffaelligkeiten (zwanzig Regeln), Unterreiter 5 und Tipps-Kachel. Merge-Reihenfolge A → B → C, eine Migrations-Kette (`0045_wetter_tageswerte` → `0046_auffaelligkeit_weggeklickt`), ein Kopf. Einzelheiten in `docs/status/2026-12-05-analyse-wetter.md`, `-analyse-vergleich-ventile.md` und `-analyse-auffaelligkeiten.md`.
+**Stand:** 2026-12-15, develop-HEAD `48f9025` (Entprell-Sperre, PR #469) + drei offene, gestapelte PRs zur Spezifikation `docs/specs/2026-12-05-analyse-tipps.md`: **PR-A** Wetter und Reiter „Analyse“ (Haus, Wetter und Energie), **PR-B** Vergleich und Ventile, **PR-C** Auffaelligkeiten (zwanzig Regeln), Unterreiter 5 und Tipps-Kachel. Merge-Reihenfolge A → B → C, eine Migrations-Kette (`0045_wetter_tageswerte` → `0046_auffaelligkeit_weggeklickt`), ein Kopf. Einzelheiten in `docs/status/2026-12-05-analyse-wetter.md`, `-analyse-vergleich-ventile.md` und `-analyse-auffaelligkeiten.md`.
+
+> **Nachtrag 15.12.2026.** Datum und HEAD sind auf `48f9025` (PR #469,
+> Entprell-Sperre) nachgezogen; dazwischen liegen **15 Merges**
+> (`git log --first-parent 66e980b..develop`). Nachgezogen ist wieder nur
+> das Datum und der HEAD, nicht der Text darunter — eine Zusammenfassung
+> von 15 Merges, die ich nicht einzeln geprueft habe, waere genau die
+> Behauptung, die Paragraph 5.68 verbietet. Der **offene** Stand vom
+> 15.12.: drei PRs zum Sammelauftrag vom 15.12.2026 (Fehleranzeige
+> Thermostate, ungueltige Ventilwerte in der Analyse, Kleinkram), dazu
+> PR #470 (Vicki-Betriebsmodus lesen) — Einzelheiten in
+> `docs/status/2026-12-15-geraete-fehleranzeige.md` und den
+> Geschwisterdateien.
 
 > **Zur Datierung dieses Kopfes** (§5.26, in eigener Sache). Hier stand bis zum 05.12.2026 der Stand vom **07.11.** — dazwischen liegen **59 Merges** nach `develop` (`git log --first-parent b23a16e..develop`). Dieser PR zieht deshalb das **Datum und den HEAD** nach und nicht den Text: eine Zusammenfassung von 59 Merges, die ich nicht einzeln geprueft habe, waere genau die Behauptung, die §5.68 verbietet — und sie wuerde hier als geprueft gelesen. Der Absatz darunter beschreibt den **07.11.2026** und ist als solcher zu lesen; die Eintraege ab dem 02.11. liegen einzeln in `docs/status/` (§3.5). Wer den Gesamtstand braucht, liest `ls docs/status/` und nicht diesen Kopf.
 

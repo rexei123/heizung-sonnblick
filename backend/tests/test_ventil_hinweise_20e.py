@@ -637,60 +637,61 @@ async def test_schema_spiegelt_die_referenz_werte() -> None:
 # Pool-Abgrenzung in der Breite) kommen mit T5.
 
 
-async def test_regel3c_trifft_auch_ohne_zone(db_session: AsyncSession) -> None:
-    """**Der Befund vom 10.10. in seiner Lage: ein Pool-Geraet.**
+async def test_valve_health_urteilt_nicht_mehr_ueber_schliesst_nicht(
+    db_session: AsyncSession,
+) -> None:
+    """**Die Uebergabe vom 15.12.2026, als Zusicherung.**
 
-    Die Koepfe 027 und 100 sind seit dem 12.10. nicht mehr zugeordnet, und
-    der Befund ist trotzdem einer. 3c braucht keine Zone, weil es nur
-    ``setpoint``, ``temperature`` und ``valve_position`` liest — alles vom
-    Geraet selbst (Brief G4).
+    Hier standen drei Tests zu Regel 3c ("Ventil schliesst nicht"). Die
+    Regel ist nach ``services/geraete_fehler.py`` gezogen -- auf ein
+    24-h-Fenster und auf die Motorstellung statt auf die Ventiloeffnung.
+    Der Grund steht im Modul-Docstring; die Breite prueft weiterhin
+    ``test_ventil_schliesst_nicht_20ec.py``, samt der Testwand vom
+    10.10.2026.
 
-    Soll 18, Ist 24, Ventil 100 %: ein funktionierendes Vicki haette
-    geschlossen.
+    Dieser Test ist das, was hier bleiben muss: **die Lage, die 3c
+    gemeldet hat, darf von diesem Modul nicht mehr gemeldet werden.** Ohne
+    ihn koennte jemand die Regel hier wieder einbauen, und dann gaebe es
+    zwei Quellen fuer dieselbe Pille -- mit zwei verschiedenen Fenstern
+    und zwei verschiedenen Antworten (Paragraph 5.53).
+
+    Soll 18, Ist 24, Ventil 100 %, kein Zimmer: genau der Befund vom
+    10.10. Die Antwort ist jetzt "ok", und das ist kein Rueckschritt --
+    ``geraete_fehler`` meldet denselben Fall, nur auf einer Achse, die
+    auch bei ``motor_range = 0`` noch etwas aussagt.
     """
     device_id = await _device(db_session)
     await _fenster(db_session, device_id, soll=Decimal("18.0"), ist=Decimal("24.0"), ventil=100)
 
-    assert await _urteil(db_session, device_id) == "ventil_schliesst_nicht"
+    from typing import get_args
+
+    assert await _urteil(db_session, device_id) == "ok"
+    # Und die Sorte gibt es hier nicht mehr -- ein ``elif``-Zweig, der sie
+    # wieder setzt, waere ab sofort ein Typfehler.
+    assert "ventil_schliesst_nicht" not in get_args(ValveState)
 
 
-async def test_regel3c_braucht_beide_bedingungen(db_session: AsyncSession) -> None:
-    """Ventil weit offen allein ist kein Befund.
+async def test_ohne_vorrangregel_meldet_3b_wieder_selbst(db_session: AsyncSession) -> None:
+    """**Was die Rangfolge war, und warum sie weg ist.**
 
-    Ein Zimmer **unter** seinem Sollwert mit offenem Ventil ist ein Zimmer,
-    das heizt — der Normalfall. Ohne die Temperatur-Bedingung waere 3c ein
-    Hinweis fuer jeden heizenden Heizkoerper im Haus.
-    """
-    heizt = await _device(db_session)
-    await _fenster(db_session, heizt, soll=Decimal("22.0"), ist=Decimal("20.0"), ventil=100)
-    assert await _urteil(db_session, heizt) == "ok"
+    Bis zum 15.12.2026 gewann 3c gegen 3b: beide konnten zutreffen, und
+    die Reihenfolge der ``elif``-Zweige war die Entscheidung. Mit 3c ist
+    die Rangfolge entfallen -- Regel 3 und 3b schliessen sich ueber die
+    Temperatur-Richtung aus, ein Zimmer kann nicht gleichzeitig zu kalt
+    und zu warm sein.
 
-    # Und die Gegenrichtung: warm, aber das Ventil meldet nicht offen.
-    # Das ist der Fall fuer 3b, nicht fuer 3c — und ohne Zone bleibt es ok.
-    warm_zu = await _device(db_session)
-    await _fenster(db_session, warm_zu, soll=Decimal("18.0"), ist=Decimal("24.0"), ventil=30)
-    assert await _urteil(db_session, warm_zu) == "ok"
-
-
-async def test_regel3c_gewinnt_gegen_3b(db_session: AsyncSession) -> None:
-    """**Die Vorrangregel, und sie ist neu.**
-
-    Bis 20e-c brauchte ``valve_verdicts`` keine: Regel 3 und 3b schliessen
-    sich ueber die Temperatur-Richtung aus. 3c und 3b koennen dagegen beide
-    zutreffen — hier tun sie es (24 ≥ 18+5 **und** 24 ≥ 20+3,5 **und**
-    100 % ≥ 80 **und** 24 ≥ 18+2).
-
-    3c gewinnt, weil es den Mechanismus nennt statt einer Vermutung. Ohne
-    diesen Test waere die Reihenfolge der ``elif``-Zweige eine stille
-    Entscheidung (§5.23).
+    Dieselbe Lage wie im alten Vorrang-Test (24 >= 18+5 **und**
+    24 >= 20+3,5): das Urteil ist jetzt ``zimmer_zu_warm``. Der Hinweis
+    geht also nicht verloren, er wechselt die Sorte -- und der Hausmeister
+    bekommt die Mechanik-Aussage ueber die Hardware-Pille, nicht mehr ueber
+    diese.
     """
     await _referenz_zimmer(db_session, ist=Decimal("20.0"))
     device_id = await _device(db_session, mit_zone=True)
     await _fenster(db_session, device_id, soll=Decimal("18.0"), ist=Decimal("24.0"), ventil=100)
 
     verdict = (await valve_verdicts(db_session, [device_id], now=JETZT))[device_id]
-    assert verdict.state == "ventil_schliesst_nicht"
-    # Die Referenz steht trotzdem im Verdict — sie erklaert die Lage mit.
+    assert verdict.state == "zimmer_zu_warm"
     assert verdict.referenz == "unbelegt"
     assert verdict.referenz_delta_k == Decimal("4.000")
 

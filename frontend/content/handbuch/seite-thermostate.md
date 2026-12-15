@@ -1,9 +1,9 @@
 ---
 titel: Thermostate
 kategorie: Die Seiten
-stichworte: Geräte, Vicki, Batterie, Funkstille, nur messen, Reserve-Pool, Ventil prüfen, sortieren, Relais, Knopf am Relais, Wächter, Timer, Paketverlust, Funk, montiert, Fühler, Verlauf, Heizdauer, Einschaltanteil, kWh, Energie, CSV, Gehäusetemperatur
+stichworte: Geräte, Vicki, Batterie, Funkstille, nur messen, Reserve-Pool, Ventil prüfen, sortieren, Relais, Knopf am Relais, Wächter, Timer, Paketverlust, Funk, montiert, Fühler, Verlauf, Heizdauer, Einschaltanteil, kWh, Energie, CSV, Gehäusetemperatur, Rückplatte, nicht montiert, Motor läuft ins Leere, nicht eingemessen, Ventil öffnet nicht, Ventil schließt nicht, Motorstellung, einmessen
 rollen: alle
-stand: 2026-11-27
+stand: 2026-12-15
 route: /devices
 ---
 
@@ -56,7 +56,7 @@ nicht jedes Gerät, und seit dem 02.11.2026 sagt die Pille das auch:
 | Pille | Bedeutung |
 |---|---|
 | **Montiert** | sitzt auf der Halterung |
-| **Nicht montiert** (rot) | sitzt nicht, obwohl es regeln soll — ein Mangel |
+| **Nicht montiert** (rot) | sitzt nicht, obwohl es regeln soll — ein Mangel (siehe unten: seit dem 15.12.2026 auch bei einem Tag ohne Rückplatte) |
 | **Im Lager** (grau) | meldet sich, ist keiner Zone zugeordnet |
 | **Keine Daten (30 Min)** (grau) | kein Frame, der die Montage überhaupt melden würde |
 | **Fühler** (grau) | Gerät auf „nur messen". Ob es auf einem Ventil sitzt, ist für seine Aufgabe ohne Belang |
@@ -66,6 +66,81 @@ Die letzten zwei sind neu, und beide gehen auf Befunde zurück: Gerät 056
 (nur messen) stand auf „Nicht montiert" in **Rot**, obwohl ein Fühler
 genau das tun darf; Relais 109 stand auf „Keine Daten", obwohl es sendet
 — die Montage-Meldung kommt von Thermostaten, und ein Relais hat keine.
+
+### Wann „Nicht montiert" erscheint, und wann noch nicht
+
+Seit dem 15.12.2026 steht **Nicht montiert** dort, wenn die letzte
+Meldung **mit** Rückplatte länger als 24 Stunden zurückliegt. Darunter
+bleibt es bei dem bisherigen Zusatz „Taster meldet aktuell nicht".
+
+**Es ist dieselbe Pille, die rot wird — keine zweite daneben.** Vorher
+richtete sie sich allein nach dem Montage-Nachweis: einmal belegt, blieb
+sie grün, auch wenn das Gerät seither ohne Rückplatte meldete. Genau das
+hat am 15.12.2026 sieben beschädigte Geräte verdeckt. Der Nachweis sagt
+„es war einmal montiert", die Meldungen des letzten Tages sagen „es ist
+es gerade nicht" — und das Jüngere gilt.
+
+Der Unterschied hat einen Grund: eine Vicki kann während einer Montage,
+eines Batteriewechsels oder eines Reinigungsgangs stundenlang ohne
+Rückplatte melden, ohne dass etwas kaputt ist. Nach einem Tag ist das
+anders.
+
+**Umgekehrt geht es sofort.** Die erste Meldung, die die Rückplatte
+wieder meldet, lässt die rote Pille verschwinden — wer aufsteckt, soll
+das sehen und nicht einen Tag warten. Ein Häkchen zum Quittieren gibt es
+nicht und soll es nicht geben: was von selbst verschwindet, kann man
+nicht vergessen abzuhaken.
+
+Geräte mit älterer Firmware, die die Rückplatte gar nicht melden,
+bekommen diese Pille **nie**. Keine Meldung ist keine Aussage, und ein
+roter Hinweis wegen eines Feldes, das ein Gerät nicht führt, hätte den
+Hausmeister wegen nichts durchs Haus geschickt.
+
+## Was am Ventil nicht stimmt
+
+Neben der Montage können an einem Thermostat bis zu vier weitere
+Befunde stehen. Sie kommen aus den Meldungen der **letzten 24 Stunden**
+und verschwinden von selbst, sobald die Lage sich ändert.
+
+Die Montage steht dabei weiter in **ihrer** Pille (siehe oben); hier
+stehen die vier Befunde am Ventil:
+
+| Pille | Heißt | Handgriff |
+|---|---|---|
+| **Motor läuft ins Leere** (rot) | der Motor meldet in über der Hälfte der Meldungen zu geringe Last — er fährt gegen nichts | Sitz auf dem Ventil prüfen, Adapter kontrollieren |
+| **Nicht eingemessen** (gelb) | das Gerät meldet keinen gültigen Motorbereich | meist Folge einer fehlenden Rückplatte; sonst neu einmessen lassen |
+| **Ventil öffnet nicht** (gelb) | Motor steht einen Tag lang ganz zu, das Zimmer bleibt trotzdem zu kalt | Ventilstift prüfen, er klemmt vermutlich |
+| **Ventil schließt nicht** (rot) | Motor steht einen Tag lang ganz offen, das Zimmer ist trotzdem zu warm | Ventil prüfen — Energie läuft gegen das Fenster |
+
+**Mehrere Pillen gleichzeitig sind normal.** Ein Gerät ohne Rückplatte
+hat nichts, wogegen es einmessen könnte — „Nicht montiert" und „Nicht
+eingemessen" treten deshalb meist zusammen auf, die eine an der
+Montage-Pille, die andere hier. Die Reihenfolge ist die, in der man am
+Heizkörper vorgeht: erst sitzt das Gerät, dann ist es eingemessen, dann
+fährt der Motor gegen etwas, dann stimmt die Richtung.
+
+**Alle fünf zählen in die Auswahl „Ventil prüfen"** und in die
+gleichnamige Kachel auf der Übersichtsseite. Ein Gerät mit mehreren
+Befunden zählt dort **einmal** — es ist ein Gang zum Heizkörper, nicht
+zwei.
+
+**Geräte auf „nur messen", Relais und Geräte im Lager bekommen diese
+Befunde nicht.** Ein Fühler liegt im Raum und hat keinen Heizkörper, ein
+Relais hat keinen Motor, ein Gerät im Lager keine Zone. Dort wäre „nicht
+montiert" kein Mangel, sondern die Rolle.
+
+**Woher die Zahlen im Hinweistext kommen.** Was dort steht — „seit 29,4
+Stunden", „in 91 % der Meldungen", „0 von 492" — sind **gemessene**
+Werte. Die Grenzen, ab denen ein Befund erscheint, stehen nicht im Text:
+sie sind pro Haus einstellbar, und eine Zahl im Handbuch wäre nach dem
+ersten Nachjustieren falsch.
+
+**Die Motorstellung steht als Zahlenpaar da, nicht in Prozent.** „0 von
+492" heißt ganz offen, „492 von 492" ganz zu. Das ist Absicht: meldet
+ein Gerät keinen gültigen Bereich, ergibt die Prozentrechnung 0 — also
+denselben Wert wie „ganz zu", obwohl in Wahrheit nichts darüber bekannt
+ist. Genau diese Verwechslung hat dazu geführt, dass am 15.12.2026 von
+zehn beschädigten Geräten nur eines in der Anzeige auffiel.
 
 ## Grenzen am Gerät
 

@@ -35,6 +35,7 @@ from heizung.models.room import Room
 from heizung.models.sensor_reading import SensorReading
 from heizung.rules.aggregation import ReadingForAggregate, aggregate_zone_readings
 from heizung.services.battery_health import battery_verdicts
+from heizung.services.geraete_fehler import fehler_befunde, wird_geprueft
 from heizung.services.valve_health import valve_verdicts
 
 _ONLINE_STATES = ("healthy", "degraded")
@@ -226,34 +227,55 @@ async def count_valve_alerts(session: AsyncSession) -> tuple[int, int]:
     ihm zu sagen, was er mitnehmen soll.
 
     Die Kachel zaehlt damit **genau** die Geraete, die auch ein Badge
-    tragen — beides kommt aus ``valve_verdicts``, es gibt keine zweite
-    Schwelle, die davon abdriften koennte. Dieselbe Invariante wie bei der
-    Batterie.
+    tragen — beides kommt aus denselben beiden Diensten, es gibt keine
+    zweite Schwelle, die davon abdriften koennte. Dieselbe Invariante wie
+    bei der Batterie.
 
-    ``unbekannt`` zaehlt in keine der beiden Zahlen. Ein Geraet mit zu
-    wenigen Messwerten ist kein Befund, sondern ein Geraet ohne Aussage —
-    es gehoert auf die Offline-Achse, nicht hierher.
+    **Was in ``ventil_pruefen`` zaehlt** (Stand 15.12.2026): "Ventil
+    klemmt zu" aus ``valve_health`` (2-h-Fenster) **und** jeder der vier
+    Hardware-Fehler aus ``geraete_fehler`` (24-h-Fenster) -- nicht
+    montiert, Motor laeuft ins Leere, nicht eingemessen, Ventil oeffnet
+    nicht, Ventil schliesst nicht. Jedes Geraet einmal, auch wenn es
+    mehrere Fehler traegt.
 
-    Zwei Queries, unabhaengig von der Geraetezahl — kein N+1.
+    ``unbekannt`` zaehlt in keine der beiden Zahlen, und ein Geraet ohne
+    genug Messwerte ebenso wenig. Ein Geraet mit zu wenigen Messwerten ist
+    kein Befund, sondern ein Geraet ohne Aussage — es gehoert auf die
+    Offline-Achse, nicht hierher.
+
+    Drei Queries, unabhaengig von der Geraetezahl — kein N+1.
     Lifecycle-Filter ``retired_at IS NULL`` (§5.58).
     """
-    device_ids = list(
-        (await session.execute(select(Device.id).where(Device.retired_at.is_(None))))
-        .scalars()
-        .all()
+    geraete = list(
+        (await session.execute(select(Device).where(Device.retired_at.is_(None)))).scalars().all()
     )
+    device_ids = [g.id for g in geraete]
     verdicts = await valve_verdicts(session, device_ids)
+    # 15.12.2026: die vier Hardware-Fehler zaehlen mit (Auftrag Punkt 6).
+    # Nur fuer die Geraete, die diese Pruefungen bekommen -- ein Relais
+    # hat keine Rueckplatte (Punkt 7).
+    befunde = await fehler_befunde(session, [g.id for g in geraete if wird_geprueft(g)])
+
     # 20e-c: die Kachel "Ventil pruefen" zaehlt **beide** Ventil-Befunde.
     # Entscheidung des Hoteliers (12.10.2026): eine Zahl fuer den
     # Tagesblick ("am Ventil ist etwas"), die Sorte steht am Geraet.
     # Deshalb heisst das Feld seit 20e-c ``valve_check_count`` und nicht
     # mehr ``valve_stuck_count`` — ein Name, der behauptet, nur klemmende
     # Ventile zu zaehlen, waere falsch (§5.77).
-    ventil = sum(
-        1 for v in verdicts.values() if v.state in ("ventil_klemmt_zu", "ventil_schliesst_nicht")
-    )
+    #
+    # **Seit dem 15.12.2026 zaehlt sie aus zwei Quellen**, und ein Geraet
+    # darf dabei nur **einmal** gezaehlt werden: ein Vicki ohne
+    # Rueckplatte, dessen Zimmer zugleich zu warm ist, ist ein Gang zum
+    # Heizkoerper und nicht zwei. Deshalb eine Menge von Geraete-Kennungen
+    # und keine Summe zweier Zaehler -- die Summe haette die Kachel
+    # groesser gemacht als die Liste, auf die sie verweist, und das ist
+    # genau die Art Zahl, der niemand mehr glaubt (Paragraph 5.79).
+    betroffen: set[int] = {
+        device_id for device_id, v in verdicts.items() if v.state == "ventil_klemmt_zu"
+    }
+    betroffen |= {device_id for device_id, b in befunde.items() if b.hat_fehler}
     warm = sum(1 for v in verdicts.values() if v.state == "zimmer_zu_warm")
-    return ventil, warm
+    return len(betroffen), warm
 
 
 async def count_battery_low(session: AsyncSession) -> int:

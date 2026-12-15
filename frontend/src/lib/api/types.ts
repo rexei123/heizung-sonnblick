@@ -52,17 +52,42 @@ export type BatteryHealthState = "ok" | "warn" | "kritisch" | "unbekannt";
 export type ValveState =
   | "ok"
   | "ventil_klemmt_zu"
-  /**
-   * Sprint 20e-c: Gerät meldet weit offen, obwohl das Zimmer über seinem
-   * **eigenen** Sollwert liegt — ein funktionierendes Vicki schließt dann.
-   *
-   * Hat Vorrang vor `zimmer_zu_warm`, weil es den Mechanismus nennt statt
-   * einer Vermutung. Gilt auch für Geräte ohne Zuordnung: es ist eine
-   * Aussage über das Gerät, nicht über ein Zimmer.
-   */
-  | "ventil_schliesst_nicht"
   | "zimmer_zu_warm"
   | "unbekannt";
+
+/**
+ * Hardware-Fehler am Thermostat (15.12.2026). Spiegel zu ``GeraeteFehler``
+ * in ``services/geraete_fehler.py``.
+ *
+ * Read-time abgeleitet aus einem **24-h**-Fenster über ``sensor_reading`` —
+ * das ist der Unterschied zu `ValveState`, der über zwei Stunden urteilt.
+ * Eine abgefallene Rückplatte soll nach einem Tag auffallen, ein zu warmes
+ * Zimmer nach zwei Stunden.
+ *
+ * `ventil_schliesst_nicht` stand bis zum 15.12.2026 in `ValveState`. Die
+ * Regel urteilt seither über die **Motorstellung** statt über die
+ * Ventilöffnung: Letztere ist eine Ableitung, die der Codec bei
+ * `motor_range = 0` auf 0 setzt — also ausgerechnet bei den Geräten ohne
+ * Rückplatte, die den Hinweis am nötigsten brauchen.
+ *
+ * Ein Gerät kann **mehrere** dieser Fehler gleichzeitig tragen; deshalb ist
+ * das Feld eine Liste und kein Zustand. Eine leere Liste heißt nicht
+ * „gesund" — dafür ist `hardware_messungen` da.
+ */
+export type GeraeteFehler =
+  /** Letzte Meldung **mit** Rückplatte liegt länger als 24 h zurück. */
+  | "nicht_montiert"
+  /** `lowMotorConsumption` in über der Hälfte der Messmeldungen: der Motor
+   * fährt gegen nichts. */
+  | "motor_laeuft_leer"
+  /** `motor_range = 0` in allen Messmeldungen — kein gültiger Bereich, und
+   * damit auch keine verwertbare Ventilöffnung. */
+  | "nicht_eingemessen"
+  /** Motor steht 24 h auf dem Anschlag „ganz zu", und das Zimmer ist zu
+   * kalt. */
+  | "ventil_oeffnet_nicht"
+  /** Motor steht 24 h auf „ganz offen", und das Zimmer ist zu warm. */
+  | "ventil_schliesst_nicht";
 
 /**
  * Worauf das relative Urteil von Regel 3b fußt (Sprint 20e-b). Spiegel zu
@@ -216,6 +241,33 @@ export interface Device {
   rad_gesperrt_gewollt: boolean;
   valve_state: ValveState;
   valve_delta_k: number | null;
+
+  // --- Hardware-Fehler (15.12.2026) -----------------------------------
+  /**
+   * Alle zutreffenden Hardware-Fehler, in der Reihenfolge der Diagnose:
+   * erst sitzt das Gerät, dann ist es eingemessen, dann fährt der Motor
+   * gegen etwas, dann stimmt die Richtung. Keine Rangfolge — wer die
+   * Liste von oben liest, liest sie in der Reihenfolge, in der er am
+   * Heizkörper vorgeht.
+   */
+  hardware_fehler: GeraeteFehler[];
+  /**
+   * Messmeldungen im 24-h-Fenster. Unterscheidet „keine Fehler" von
+   * „nicht beurteilt": unter sechs Messwerten urteilt das Backend nicht,
+   * und die Liste ist dann aus einem anderen Grund leer.
+   */
+  hardware_messungen: number;
+  /** Stunden seit der letzten Meldung **mit** Rückplatte. `null`, wenn das
+   * Gerät das Feld nicht führt (alte Firmware) oder durchgehend montiert
+   * gemeldet hat. */
+  stunden_ohne_rueckplatte: number | null;
+  /** Anteil der Messmeldungen mit Motor-Leerlauf, in Prozent. */
+  leerlauf_anteil_pct: number | null;
+  /** Zuletzt gemeldete Motorstellung. 0 = ganz offen. */
+  motor_position: number | null;
+  /** Zuletzt gemeldeter Motorbereich. 0 = nicht eingemessen; dann ist jede
+   * Aussage über „ganz zu" oder „ganz offen" leer. */
+  motor_range: number | null;
   /**
    * Sprint 25 T3: seit wann nimmt dieses Gerät den gesendeten Sollwert
    * nicht an? UTC ISO-8601, `null` heißt „nimmt an, soweit bekannt".
