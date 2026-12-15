@@ -498,7 +498,13 @@ test.describe("Allgemeinbereiche", () => {
     await expect(page.getByTestId("bereich-hinweis")).toBeVisible();
     await page.getByRole("button", { name: "Heizzonen", exact: true }).click();
 
-    await expect(page.getByTestId("zone-card-9-effective-setpoint")).toContainText("17.0 °C");
+    // 15.12.2026: Komma statt Punkt -- die Zonenkarte rechnete das
+    // Grad-Zeichen selbst an eine toFixed(1), waehrend die
+    // Thermostat-Blase daneben schon formatTemperature benutzte.
+    // Zwei Formate in einer Ansicht, jetzt eines.
+    await expect(page.getByTestId("zone-card-9-effective-setpoint")).toContainText(
+      "17,0 °C",
+    );
     // Und der Stand der Ist-Messung steht daneben.
     await expect(page.getByTestId("zone-card-9-ist-stand")).toBeVisible();
   });

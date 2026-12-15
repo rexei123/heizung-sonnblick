@@ -31,7 +31,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { useDeleteHeatingZone, useUpdateHeatingZone } from "@/lib/api/hooks-rooms";
-import { formatRelative } from "@/lib/format";
+import { formatRelative, formatTemperature } from "@/lib/format";
 import { sollwertText, wirdGekappt } from "@/lib/api/kappung";
 import { SOURCE_LABEL } from "@/lib/overrides-display";
 import type { ApiError, Device, HeatingZone, HeatingZoneKind } from "@/lib/api/types";
@@ -324,7 +324,7 @@ function ZoneHeaderMetrics({ zone }: { zone: HeatingZone }) {
           Ist-Temp
         </dt>
         <dd className="tabular-nums text-text-primary">
-          {meanTemp == null ? "—" : `${meanTemp.toFixed(1)} °C`}
+          {formatTemperature(meanTemp)}
         </dd>
         {/* Sprint 24d: der Stand neben dem Wert. Eine Messung ohne Zeit ist
             nicht von einer aktuellen zu unterscheiden — und seit 24c kann
@@ -350,11 +350,16 @@ function ZoneHeaderMetrics({ zone }: { zone: HeatingZone }) {
           Soll
         </dt>
         <dd className="tabular-nums text-text-primary">
-          {effectiveSetpoint == null
-            ? "—"
-            : wirdGekappt(effectiveSetpoint, gekappt)
-              ? sollwertText(effectiveSetpoint, gekappt)
-              : `${effectiveSetpoint.toFixed(1)} °C`}
+          {/* 15.12.2026: ``formatTemperature`` traegt auch den Platzhalter
+              fuer "kein Wert". Die Null-Pruefung bleibt trotzdem stehen,
+              weil ``wirdGekappt`` eine Zahl braucht -- sie entscheidet
+              hier nur noch, **wer** formatiert, nicht mehr, ob ein
+              Strich erscheint. Vorher stand an dieser Stelle ein
+              eigener Geviertstrich; jetzt ist es derselbe Strich wie
+              bei jeder anderen Temperatur im Haus. */}
+          {effectiveSetpoint == null || !wirdGekappt(effectiveSetpoint, gekappt)
+            ? formatTemperature(effectiveSetpoint)
+            : sollwertText(effectiveSetpoint, gekappt)}
         </dd>
         {override ? (
           <dd

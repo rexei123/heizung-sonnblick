@@ -309,7 +309,11 @@ test.describe("Sprint 14a — /devices/[id]-Detail", () => {
 
     const card = page.getByTestId("override-card");
     await expect(card).toContainText("Override aktiv");
-    await expect(card).toContainText("21.5 °C");
+    // 15.12.2026: Komma statt Punkt. Diese Zeile stand auf "21.5 °C" --
+    // die Kachel rechnete das Grad-Zeichen selbst an eine toFixed(1)
+    // und lieferte damit als einzige Stelle der Seite die englische
+    // Schreibweise. Jetzt formatTemperature, wie ueberall sonst.
+    await expect(card).toContainText("21,5 °C");
     await expect(card).toContainText("Rezeption (24 h)");
   });
 
