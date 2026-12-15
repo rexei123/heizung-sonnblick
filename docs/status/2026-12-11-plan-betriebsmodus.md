@@ -157,3 +157,43 @@ Verteilt sich die Firmware gleichmäßig, ist die Ursache eine andere und
 dieser Plan behandelt ein Symptom.
 
 **Die Reihenfolge ist also: Block E lesen, dann Schritt 1.**
+
+---
+
+## Nachtrag 15.12.2026 — der Wächter hat den Namen beanstandet, nicht den Inhalt
+
+Die CI zu PR #470 war an einem Punkt rot: `chirpstack-lint-and-test`,
+genauer `test_jeder_befehl_den_wir_senden_hat_ein_zuhause`. Der Test
+zählt die **gesendeten Befehle** aus `downlink_adapter.py` über das
+Muster `^VICKI_[A-Z_]+ = 0x…` und verlangt für jeden eine bekannte
+Antwort-Zuordnung. Gemeldet waren drei neue Namen.
+
+Zwei davon sind wirklich Befehle und gehörten in die Zuordnung:
+
+- `VICKI_MODE_GET_COMMAND` (`0x18`) → Antwort mit **demselben** Code
+  `0x18{XX}`, einer der wenigen Befehle, bei denen das so ist.
+- `VICKI_MODE_SET_COMMAND` (`0x0D`) → **keine** eigene Antwort; die
+  Wirkung steht in der nächsten `0x18`-Abfrage.
+
+Der dritte war ein Fehler von mir. `VICKI_MODUS_ZIELWERT` ist **kein
+Befehlsbyte**, sondern die **Nutzlast** von `0x0D` — der Modus `01`,
+in dem ein Thermostat dieser Anlage laufen soll. Er trug den Präfix,
+der in diesem Modul den Befehlen vorbehalten ist, und war damit für den
+Wächter wie für jeden Leser nicht von einem Befehl zu unterscheiden.
+
+**Die Antwort war, den Wert umzubenennen** (`MODUS_ZIELWERT`, ohne
+Präfix), **nicht, das Muster aufzuweichen.** Ein Wächter, dessen
+Suchmuster man bei jedem Fehlalarm weiter aufmacht, findet irgendwann
+nichts mehr — und dieser hier ist genau der, dessen Fehlen den
+Live-Befund vom 26.10.2026 erst möglich gemacht hat. Die Begründung
+steht jetzt an beiden Stellen im Quelltext, damit der Präfix nicht
+beim nächsten Mal wieder als Namenskonvention gelesen wird.
+
+Am Verhalten ändert der Nachtrag nichts: gesendet werden dieselben
+Bytes, `mode_set_bytes(MODUS_ZIELWERT) == b"\x0d\x01"` steht unverändert
+als Zusicherung in `test_codec_mirror.py`.
+
+**Ein Rebase war nicht nötig** (Punkt C.2 des Auftrags vom 15.12.):
+`git merge-base origin/develop HEAD` ist `48f9025` und damit der
+`develop`-HEAD selbst — der Branch sitzt bereits oben auf, es gab nichts
+zu lösen. Der Blocker war allein der Wächter oben.

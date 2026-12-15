@@ -28,9 +28,9 @@ from decimal import Decimal
 import pytest
 
 from heizung.services.downlink_adapter import (
+    MODUS_ZIELWERT,
     VICKI_FW_QUERY_COMMAND,
     VICKI_MODE_GET_COMMAND,
-    VICKI_MODUS_ZIELWERT,
     VICKI_OW_GET_COMMAND,
     VICKI_TEMP_RANGE_GET_COMMAND,
     VICKI_TEMP_RANGE_SET_COMMAND,
@@ -706,8 +706,8 @@ def test_der_zielwert_modus_ist_01() -> None:
     Wahrheit: wer sie liest, weiss nicht, ob sie „Zielwert" meint oder
     „das erste Element".
     """
-    assert VICKI_MODUS_ZIELWERT == 0x01
-    assert mode_set_bytes(VICKI_MODUS_ZIELWERT) == b"\x0d\x01"
+    assert MODUS_ZIELWERT == 0x01
+    assert mode_set_bytes(MODUS_ZIELWERT) == b"\x0d\x01"
 
 
 @pytest.mark.parametrize("modus", [0x03, 0x04, 0xFF, -1, 0x10])

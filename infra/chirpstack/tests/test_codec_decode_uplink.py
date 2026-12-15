@@ -199,7 +199,20 @@ def test_jeder_befehl_den_wir_senden_hat_ein_zuhause() -> None:
         "VICKI_TEMP_RANGE_GET_COMMAND": 0x15,
         "VICKI_CHILD_LOCK_SET": None,
         "VICKI_CHILD_LOCK_GET": 0x14,
+        # 15.12.2026, Betriebsmodus. ``0x18`` wird mit ``0x18{XX}``
+        # beantwortet -- einer der wenigen Befehle, deren Antwort
+        # denselben Code traegt. ``0x0D`` bekommt keine eigene Antwort;
+        # die Wirkung steht in der naechsten ``0x18``-Abfrage.
+        "VICKI_MODE_GET_COMMAND": 0x18,
+        "VICKI_MODE_SET_COMMAND": None,
     }
+    # Der Praefix ``VICKI_`` ist im Adapter den **Befehlsbytes**
+    # vorbehalten -- eine Nutzlast wie ``MODUS_ZIELWERT`` traegt ihn
+    # bewusst nicht. Das ist keine Kosmetik: dieses Muster ist die
+    # einzige Art, wie dieser Test die gesendeten Befehle findet, und
+    # ein Wert ohne Antwort-Zuordnung macht ihn rot. Am 15.12.2026 ist
+    # genau das passiert (CI zu PR #470), und die Antwort war,
+    # den Wert umzubenennen -- nicht, das Muster aufzuweichen.
     gesendet = set(re.findall(r"^(VICKI_[A-Z_]+)(?::\s*int)?\s*=\s*0x", quelle, re.MULTILINE))
     assert gesendet == set(erwartete_antwort), (
         "downlink_adapter sendet andere Befehle als hier zugeordnet — "

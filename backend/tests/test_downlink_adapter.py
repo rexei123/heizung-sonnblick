@@ -22,7 +22,7 @@ import pytest
 
 from heizung.config import get_settings
 from heizung.services.downlink_adapter import (
-    VICKI_MODUS_ZIELWERT,
+    MODUS_ZIELWERT,
     DownlinkError,
     _encode_ow_set_payload,
     build_downlink_message,
@@ -344,7 +344,7 @@ async def test_set_operational_mode_publishes_0x0d01_bestaetigt(
     ein erneutes ``0x18``.
     """
     captured = _capture_publish(monkeypatch)
-    await set_operational_mode("AABBCCDD11223344", VICKI_MODUS_ZIELWERT)
+    await set_operational_mode("AABBCCDD11223344", MODUS_ZIELWERT)
 
     assert _decoded_bytes(captured) == [0x0D, 0x01]
     assert json.loads(captured["payload"])["confirmed"] is True

@@ -411,7 +411,17 @@ VICKI_MODE_SET_COMMAND: int = 0x0D
 VICKI_MODI: frozenset[int] = frozenset({0x00, 0x01, 0x02})
 
 #: Der Modus, in dem ein Thermostat dieser Anlage laufen soll.
-VICKI_MODUS_ZIELWERT: int = 0x01
+#:
+#: **Ohne ``VICKI_``-Praefix, und das ist Absicht.** Der Praefix ist in
+#: diesem Modul den **Befehlsbytes** vorbehalten: der Waechter-Test
+#: ``test_jeder_befehl_den_wir_senden_hat_ein_zuhause``
+#: (``infra/chirpstack/tests/``) zaehlt die gesendeten Befehle ueber
+#: genau dieses Muster und verlangt fuer jeden eine bekannte
+#: Antwort-Zuordnung. Dieser Wert ist aber kein Befehl, sondern die
+#: **Nutzlast** von ``0x0D`` -- er stand kurzzeitig als
+#: ``VICKI_MODUS_ZIELWERT`` hier und hat den Waechter zu Recht rot
+#: gemacht (15.12.2026, CI zu PR #470).
+MODUS_ZIELWERT: int = 0x01
 
 
 def mode_set_bytes(modus: int) -> bytes:

@@ -98,7 +98,7 @@ async def _lauf(
             return 2
 
     nutzlast = (
-        downlink_adapter.mode_set_bytes(downlink_adapter.VICKI_MODUS_ZIELWERT)
+        downlink_adapter.mode_set_bytes(downlink_adapter.MODUS_ZIELWERT)
         if stellen
         else bytes([downlink_adapter.VICKI_MODE_GET_COMMAND])
     )
@@ -129,7 +129,7 @@ async def _lauf(
         try:
             if stellen:
                 await downlink_adapter.set_operational_mode(
-                    z.dev_eui, downlink_adapter.VICKI_MODUS_ZIELWERT
+                    z.dev_eui, downlink_adapter.MODUS_ZIELWERT
                 )
             else:
                 await downlink_adapter.get_operational_mode(z.dev_eui)
