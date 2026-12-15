@@ -276,6 +276,20 @@ class VentileRead(BaseModel):
     #: Die Ursachen, die bei „zu warm ohne Heizen" in Frage kommen — eine
     #: Liste und keine Vermutung.
     zu_warm_ursachen: list[str]
+    #: Wie viele Thermostate im Zeitraum **keinen einzigen** gueltigen
+    #: Ventilwert hatten (15.12.2026). ``0`` heisst „kein Hinweis" — und
+    #: zwar sowohl bei einem vollstaendigen Haus als auch bei einem leeren
+    #: Zeitraum; beides sieht in der Oberflaeche gleich aus, weil in beiden
+    #: Faellen nichts fehlt, was jemand suchen muesste.
+    #:
+    #: Die Zahl steht in **dieser** Antwort und nicht in jeder, die
+    #: Ventilwerte zeigt. Der Unterreiter „Ventile" ist der Ort, an dem der
+    #: Betreiber die Liste der betroffenen Zimmer erwartet; ein Hinweis an
+    #: vier Stellen waere viermal dieselbe Zahl und dreimal ohne
+    #: Anschluss. Was die anderen Unterreiter brauchen, ist nicht ein
+    #: zweiter Zaehler, sondern dass ihre Zahlen stimmen — und das tun sie
+    #: ab hier.
+    geraete_ohne_ventilwerte: int
 
 
 # ---------------------------------------------------------------------------

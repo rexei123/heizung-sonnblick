@@ -1,9 +1,9 @@
 ---
 titel: Analyse
 kategorie: Die Seiten
-stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, Einstellung öffnen, sammelt Daten
+stichworte: Analyse, Auswertung, Heizbedarf, Komfortquote, Heizgradtage, Wetter, Energiesignatur, Vergleich, Etage, Himmelsrichtung, Raumtyp, Ventile, Heizkörper, entlüften, Verlauf, Historie, CSV, Auffälligkeiten, Regeln, Befund, Vorschlag, Tipps, Wegklicken, Einstellung öffnen, sammelt Daten, ungültige Ventilwerte, ohne Rückplatte, nicht eingemessen, Motor läuft ins Leere, unbekannt
 rollen: alle
-stand: 2026-12-10
+stand: 2026-12-15
 route: /analyse
 ---
 
@@ -238,6 +238,55 @@ verschärft damit nicht nebenbei das Urteil.
 
 Alle Grenzen sind einstellbar, und die Texte lesen sie aus der
 Einstellung — deshalb stimmen sie auch nach einem Nachjustieren.
+
+## Wann ein Ventilwert nicht gilt
+
+**Seit 15.12.2026.** Ein Thermostat meldet seine Ventilstellung in jeder
+Messung — auch dann, wenn der Motor gar nichts bewegt hat. Drei Fälle:
+
+- Das Gerät hängt **nicht mehr an der Rückplatte**. Der Motor hat sie
+  beim Schließen abgedrückt; das Gerät sitzt noch am Heizkörper, aber
+  ohne Verbindung zum Ventil.
+- Das Gerät ist **nie eingemessen** worden. Es kennt seinen Weg zwischen
+  „ganz zu" und „ganz offen" nicht, und meldet dann rechnerisch 0 %.
+- Der **Motor läuft ins Leere**. Er bewegt sich, ohne gegen etwas zu
+  drücken.
+
+In allen drei Fällen ist die gemeldete Zahl nicht falsch, sondern **ohne
+Gegenstand**: ein Ventil, von dem das Thermostat abgefallen ist, ist
+weder offen noch zu. Solche Werte gelten deshalb als **unbekannt** und
+zählen in diesem Reiter **nirgends** mit:
+
+| Wo | Was das heißt |
+|---|---|
+| Unterreiter „Ventile" | Das Gerät steht in keiner der beiden Listen |
+| Heizbedarf (Unterreiter „Haus") | Seine Ventilstellung geht nicht in die Hauptzahl ein |
+| Unterreiter „Vergleich" | Weder in das Zimmer- noch in das Gruppenmittel |
+| Auffälligkeiten mit Ventilbezug | Sechs Regeln, siehe unten |
+
+Betroffen sind die Regeln **„Ventil am Limit"**, **„Zu warm ohne
+Heizen"**, **„Frei und Ventil offen"**, **„Kühlt schnell aus"**, **„Nach
+Abreise warm"** und **„Thermostate gegeneinander"**. Alle anderen Regeln
+sind unberührt — und das gilt auch für die **Temperatur** dieser Geräte:
+ein Thermostat ohne Rückplatte misst den Raum weiter richtig, nur sein
+Ventil sagt nichts. Die Innentemperatur des Hauses verschiebt sich
+dadurch also nicht.
+
+**Über den Listen steht, wie viele Geräte betroffen sind** — „N Geräte
+ohne gültige Ventilwerte im Zeitraum", mit einem ⓘ daneben. Gezählt wird
+dort, wer im ganzen Zeitraum **keinen einzigen** gültigen Wert hatte. Ein
+Gerät, das gestern abgefallen war und heute wieder hängt, steht nicht in
+der Zahl; seine Werte von gestern bleiben trotzdem draußen.
+
+Welches Gerät betroffen ist und warum, steht auf der Seite
+**[Thermostate](/handbuch/seite-thermostate)** — dort mit Pille, Zimmer und
+Grund.
+
+> **Warum die Listen dadurch kürzer werden.** Wer vor dem 15.12.2026 sieben
+> Zimmer in „Am Limit" gesehen hat und heute keines, liest nicht, dass die
+> Heizkörper repariert wurden. Die Geräte sind aus der Rechnung gefallen,
+> weil ihre Zahlen nie welche waren. Der Auftrag steht jetzt unter
+> Thermostate, und er heißt „Rückplatte" und nicht „entlüften".
 
 ## Unterreiter „Auffälligkeiten"
 
